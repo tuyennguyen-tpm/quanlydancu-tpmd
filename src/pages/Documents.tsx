@@ -7,6 +7,7 @@ import type { Document } from '../types';
 const Documents = () => {
   const [currentRole, setCurrentRole] = useState(localStorage.getItem('current_role') || 'demo');
   const isGuest = localStorage.getItem('guest_mode') === 'true' || (currentRole !== 'to_truong' && currentRole !== 'admin');
+  const isHomeReadOnly = currentRole === 'demo' || currentRole === 'trang_chu' || localStorage.getItem('guest_mode') === 'true';
 
   useEffect(() => {
     const handleRoleChange = (e: Event) => {
@@ -160,6 +161,10 @@ Ban điều hành Tổ dân phố ${tdpName}.
   };
 
   const handleDownloadTextFile = (d: Document) => {
+    if (isHomeReadOnly) {
+      showToast('Vai trò Trang chủ không được phép tải hoặc xuất file!', 'warning');
+      return;
+    }
     const textContent = getSimulatedDocContent(d);
     const blob = new Blob([textContent], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -239,7 +244,9 @@ Ban điều hành Tổ dân phố ${tdpName}.
                </div>
                <div className="doc-btns">
                   <button className="icon-btn-sm" onClick={() => setViewingDoc(doc)} title="Xem chi tiết"><Eye size={18} /></button>
-                  <button className="icon-btn-sm" onClick={() => handleDownloadTextFile(doc)} title="Tải về máy (.txt)"><Download size={18} /></button>
+                  {!isHomeReadOnly && (
+                    <button className="icon-btn-sm" onClick={() => handleDownloadTextFile(doc)} title="Tải về máy (.txt)"><Download size={18} /></button>
+                  )}
                </div>
             </div>
          ))}
@@ -312,7 +319,9 @@ Ban điều hành Tổ dân phố ${tdpName}.
               {getSimulatedDocContent(viewingDoc)}
             </pre>
             <div className="form-actions">
-              <button type="button" className="btn btn-primary" onClick={() => handleDownloadTextFile(viewingDoc)}><Download size={16} /> Tải văn bản (.txt)</button>
+              {!isHomeReadOnly && (
+                <button type="button" className="btn btn-primary" onClick={() => handleDownloadTextFile(viewingDoc)}><Download size={16} /> Tải văn bản (.txt)</button>
+              )}
               <button type="button" className="btn btn-secondary" onClick={() => setViewingDoc(null)}>Đóng lại</button>
             </div>
           </div>

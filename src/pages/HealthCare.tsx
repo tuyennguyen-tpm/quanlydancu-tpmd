@@ -108,6 +108,17 @@ const normalizeToOfficialGroup = (rawStr?: string): string => {
 
 
 const HealthCare: React.FC = () => {
+  const [currentRole, setCurrentRole] = useState(localStorage.getItem('current_role') || 'demo');
+  useEffect(() => {
+    const handleRoleChange = (e: Event) => {
+      const customEvent = e as CustomEvent;
+      setCurrentRole(customEvent.detail || 'demo');
+    };
+    window.addEventListener('role-changed', handleRoleChange);
+    return () => window.removeEventListener('role-changed', handleRoleChange);
+  }, []);
+  const isHomeReadOnly = currentRole === 'demo' || currentRole === 'trang_chu' || localStorage.getItem('guest_mode') === 'true';
+
   const [activeTab, setActiveTab] = useState<'bhyt' | 'chronic' | 'prevention' | 'fertility' | 'emergency'>('bhyt');
   
   // States
@@ -961,6 +972,7 @@ const HealthCare: React.FC = () => {
 
   // Export Official Household-Structured Excel BHYT File Handler (Chuẩn BHXH Hộ Gia Đình)
   const handleExportExcelBHYT = async () => {
+    if (isHomeReadOnly) return;
     try {
       // Load CSDL Hộ gia đình và Dân cư chính để lấy thông tin Chủ hộ & Quan hệ
       let dbHouseholds: any[] = [];
@@ -1162,6 +1174,7 @@ const HealthCare: React.FC = () => {
   };
 
   const handleDeleteHealthRecord = async (id: string) => {
+    if (isHomeReadOnly) return;
     if (window.confirm('Bạn có chắc chắn muốn xóa hồ sơ y tế này?')) {
       await healthDb.deleteHealthRecord(id);
       loadAllData();
@@ -1169,6 +1182,7 @@ const HealthCare: React.FC = () => {
   };
 
   const handleClearAllHealthRecords = async () => {
+    if (isHomeReadOnly) return;
     if (window.confirm('⚠️ CẢNH BÁO NGUY HẠI:\n\nBạn có chắc chắn muốn XÓA TOÀN BỘ DANH SÁCH Bảo hiểm Y tế (BHYT) hiện tại không?\n\nThao tác này sẽ dọn sạch danh sách BHYT trong hệ thống!')) {
       await healthDb.clearAllHealthRecords();
       setHealthRecords([]);
@@ -1337,6 +1351,7 @@ const HealthCare: React.FC = () => {
         {/* RIGHT TOOLBAR: 2-TIER ALIGNED BUTTON GROUP */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', alignItems: 'flex-end' }}>
           {/* TIER 1: MAIN ACTION BUTTONS */}
+          {!isHomeReadOnly && (
           <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
             <button 
               onClick={handleSyncHouseholdsWithBHYT}
@@ -1418,53 +1433,58 @@ const HealthCare: React.FC = () => {
               </button>
             )}
           </div>
+          )}
 
           {/* TIER 2: EXCEL & UTILITY BUTTONS */}
           <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-            <button 
-              onClick={handleExportExcelBHYT}
-              className="btn btn-outline" 
-              style={{ 
-                display: 'inline-flex', 
-                alignItems: 'center', 
-                gap: '6px', 
-                padding: '7px 14px', 
-                borderRadius: '8px',
-                background: '#eff6ff',
-                color: '#2563eb',
-                border: '1px solid #93c5fd',
-                fontWeight: 700,
-                fontSize: '0.85rem',
-                cursor: 'pointer'
-              }}
-              title="Xuất file Excel danh sách BHYT chuẩn mẫu BHXH"
-            >
-              <Download size={15} /> 📊 Xuất Excel BHYT
-            </button>
+            {!isHomeReadOnly && (
+              <>
+                <button 
+                  onClick={handleExportExcelBHYT}
+                  className="btn btn-outline" 
+                  style={{ 
+                    display: 'inline-flex', 
+                    alignItems: 'center', 
+                    gap: '6px', 
+                    padding: '7px 14px', 
+                    borderRadius: '8px',
+                    background: '#eff6ff',
+                    color: '#2563eb',
+                    border: '1px solid #93c5fd',
+                    fontWeight: 700,
+                    fontSize: '0.85rem',
+                    cursor: 'pointer'
+                  }}
+                  title="Xuất file Excel danh sách BHYT chuẩn mẫu BHXH"
+                >
+                  <Download size={15} /> 📊 Xuất Excel BHYT
+                </button>
 
-            <label className="btn btn-outline" style={{ 
-              display: 'inline-flex', 
-              alignItems: 'center', 
-              gap: '6px', 
-              padding: '7px 14px', 
-              borderRadius: '8px',
-              background: '#ecfdf5',
-              color: '#059669',
-              border: '1px solid #6ee7b7',
-              fontWeight: 700,
-              fontSize: '0.85rem',
-              cursor: 'pointer'
-            }}>
-              <Upload size={15} />
-              {isProcessingExcel ? 'Đang đọc...' : '📥 Import Excel BHYT'}
-              <input 
-                type="file" 
-                accept=".xlsx, .xls" 
-                onChange={handleExcelFileUpload} 
-                disabled={isProcessingExcel}
-                style={{ display: 'none' }} 
-              />
-            </label>
+                <label className="btn btn-outline" style={{ 
+                  display: 'inline-flex', 
+                  alignItems: 'center', 
+                  gap: '6px', 
+                  padding: '7px 14px', 
+                  borderRadius: '8px',
+                  background: '#ecfdf5',
+                  color: '#059669',
+                  border: '1px solid #6ee7b7',
+                  fontWeight: 700,
+                  fontSize: '0.85rem',
+                  cursor: 'pointer'
+                }}>
+                  <Upload size={15} />
+                  {isProcessingExcel ? 'Đang đọc...' : '📥 Import Excel BHYT'}
+                  <input 
+                    type="file" 
+                    accept=".xlsx, .xls" 
+                    onChange={handleExcelFileUpload} 
+                    disabled={isProcessingExcel}
+                    style={{ display: 'none' }} 
+                  />
+                </label>
+              </>
+            )}
 
             <button 
               onClick={loadAllData}
@@ -1804,27 +1824,29 @@ const HealthCare: React.FC = () => {
 
 
               {/* NÚT XÓA TOÀN BỘ DANH SÁCH BHYT */}
-              <button 
-                onClick={handleClearAllHealthRecords}
-                className="btn btn-danger"
-                style={{ 
-                  display: 'flex', 
-                  alignItems: 'center', 
-                  gap: '6px', 
-                  padding: '9px 16px', 
-                  borderRadius: '10px', 
-                  background: '#fef2f2', 
-                  color: '#ef4444', 
-                  border: '1px solid #fca5a5', 
-                  fontWeight: 700,
-                  fontSize: '0.85rem',
-                  cursor: 'pointer',
-                  boxShadow: '0 2px 6px rgba(239, 68, 68, 0.1)'
-                }}
-                title="Xóa toàn bộ danh sách Bảo hiểm Y tế hiện tại"
-              >
-                <Trash2 size={16} /> Xóa toàn bộ danh sách BHYT
-              </button>
+              {!isHomeReadOnly && (
+                <button 
+                  onClick={handleClearAllHealthRecords}
+                  className="btn btn-danger"
+                  style={{ 
+                    display: 'flex', 
+                    alignItems: 'center', 
+                    gap: '6px', 
+                    padding: '9px 16px', 
+                    borderRadius: '10px', 
+                    background: '#fef2f2', 
+                    color: '#ef4444', 
+                    border: '1px solid #fca5a5', 
+                    fontWeight: 700,
+                    fontSize: '0.85rem',
+                    cursor: 'pointer',
+                    boxShadow: '0 2px 6px rgba(239, 68, 68, 0.1)'
+                  }}
+                  title="Xóa toàn bộ danh sách Bảo hiểm Y tế hiện tại"
+                >
+                  <Trash2 size={16} /> Xóa toàn bộ danh sách BHYT
+                </button>
+              )}
             </div>
           )}
 
@@ -1921,7 +1943,7 @@ const HealthCare: React.FC = () => {
                               <th style={{ padding: '10px 16px', fontWeight: 700 }}>Ngày sinh / Giới tính</th>
                               <th style={{ padding: '10px 16px', fontWeight: 700 }}>Mã số & Hạn thẻ BHYT</th>
                               <th style={{ padding: '10px 16px', fontWeight: 700 }}>Trạng thái BHYT</th>
-                              <th style={{ padding: '10px 16px', fontWeight: 700, textAlign: 'right' }}>Thao tác</th>
+                              {!isHomeReadOnly && <th style={{ padding: '10px 16px', fontWeight: 700, textAlign: 'right' }}>Thao tác</th>}
 
                             </tr>
                           </thead>
@@ -1964,10 +1986,12 @@ const HealthCare: React.FC = () => {
                                     </span>
                                   )}
                                 </td>
-                                <td style={{ padding: '10px 16px', textAlign: 'right' }}>
-                                  <button onClick={() => openEditHealthModal(rec)} style={{ border: 'none', background: 'transparent', color: '#3b82f6', cursor: 'pointer', padding: '4px' }} title="Sửa hồ sơ"><Edit size={16} /></button>
-                                  <button onClick={() => handleDeleteHealthRecord(rec.id)} style={{ border: 'none', background: 'transparent', color: '#ef4444', cursor: 'pointer', padding: '4px', marginLeft: '4px' }} title="Xóa hồ sơ"><Trash2 size={16} /></button>
-                                </td>
+                                {!isHomeReadOnly && (
+                                  <td style={{ padding: '10px 16px', textAlign: 'right' }}>
+                                    <button onClick={() => openEditHealthModal(rec)} style={{ border: 'none', background: 'transparent', color: '#3b82f6', cursor: 'pointer', padding: '4px' }} title="Sửa hồ sơ"><Edit size={16} /></button>
+                                    <button onClick={() => handleDeleteHealthRecord(rec.id)} style={{ border: 'none', background: 'transparent', color: '#ef4444', cursor: 'pointer', padding: '4px', marginLeft: '4px' }} title="Xóa hồ sơ"><Trash2 size={16} /></button>
+                                  </td>
+                                )}
                               </tr>
                             ))}
                           </tbody>
@@ -2013,14 +2037,14 @@ const HealthCare: React.FC = () => {
                       <th style={{ padding: '14px 16px', fontWeight: 700 }}>Địa chỉ / Điện thoại</th>
                       <th style={{ padding: '14px 16px', fontWeight: 700 }}>Trạng thái BHYT</th>
                       <th style={{ padding: '14px 16px', fontWeight: 700 }}>Mã số & Hạn thẻ</th>
-                      <th style={{ padding: '14px 16px', fontWeight: 700, textAlign: 'right' }}>Thao tác</th>
+                      {!isHomeReadOnly && <th style={{ padding: '14px 16px', fontWeight: 700, textAlign: 'right' }}>Thao tác</th>}
 
                     </tr>
                   </thead>
                   <tbody>
                     {filteredHealthRecords.length === 0 ? (
                       <tr>
-                        <td colSpan={6} style={{ textAlign: 'center', padding: '32px', color: 'var(--text-muted, #94a3b8)' }}>
+                        <td colSpan={isHomeReadOnly ? 5 : 6} style={{ textAlign: 'center', padding: '32px', color: 'var(--text-muted, #94a3b8)' }}>
                           Khởi tạo danh sách hoặc không tìm thấy hồ sơ BHYT phù hợp.
                         </td>
                       </tr>
@@ -2086,22 +2110,24 @@ const HealthCare: React.FC = () => {
                               <span style={{ color: 'var(--text-muted, #cbd5e1)', fontStyle: 'italic' }}>Chưa cập nhật</span>
                             )}
                           </td>
-                          <td style={{ padding: '14px 16px', textAlign: 'right' }}>
-                            <button 
-                              onClick={() => openEditHealthModal(rec)}
-                              style={{ border: 'none', background: 'transparent', color: '#3b82f6', cursor: 'pointer', padding: '6px' }}
-                              title="Chỉnh sửa hồ sơ"
-                            >
-                              <Edit size={18} />
-                            </button>
-                            <button 
-                              onClick={() => handleDeleteHealthRecord(rec.id)}
-                              style={{ border: 'none', background: 'transparent', color: '#ef4444', cursor: 'pointer', padding: '6px', marginLeft: '6px' }}
-                              title="Xóa hồ sơ"
-                            >
-                              <Trash2 size={18} />
-                            </button>
-                          </td>
+                          {!isHomeReadOnly && (
+                            <td style={{ padding: '14px 16px', textAlign: 'right' }}>
+                              <button 
+                                onClick={() => openEditHealthModal(rec)}
+                                style={{ border: 'none', background: 'transparent', color: '#3b82f6', cursor: 'pointer', padding: '6px' }}
+                                title="Chỉnh sửa hồ sơ"
+                              >
+                                <Edit size={18} />
+                              </button>
+                              <button 
+                                onClick={() => handleDeleteHealthRecord(rec.id)}
+                                style={{ border: 'none', background: 'transparent', color: '#ef4444', cursor: 'pointer', padding: '6px', marginLeft: '6px' }}
+                                title="Xóa hồ sơ"
+                              >
+                                <Trash2 size={18} />
+                              </button>
+                            </td>
+                          )}
                         </tr>
                       ))
                     )}
@@ -2191,12 +2217,14 @@ const HealthCare: React.FC = () => {
                   <span style={{ fontSize: '0.8rem', color: '#10b981', fontWeight: 600 }}>
                     📞 {rec.phone || 'Chưa cập nhật SĐT'}
                   </span>
-                  <button 
-                    onClick={() => openEditHealthModal(rec)}
-                    style={{ border: 'none', background: '#f1f5f9', padding: '6px 12px', borderRadius: '8px', color: '#3b82f6', fontWeight: 700, cursor: 'pointer', fontSize: '0.85rem' }}
-                  >
-                    Chỉnh sửa
-                  </button>
+                  {!isHomeReadOnly && (
+                    <button 
+                      onClick={() => openEditHealthModal(rec)}
+                      style={{ border: 'none', background: '#f1f5f9', padding: '6px 12px', borderRadius: '8px', color: '#3b82f6', fontWeight: 700, cursor: 'pointer', fontSize: '0.85rem' }}
+                    >
+                      Chỉnh sửa
+                    </button>
+                  )}
                 </div>
               </div>
             ))
@@ -2214,12 +2242,14 @@ const HealthCare: React.FC = () => {
               <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800, color: 'var(--text-main, #1e293b)', display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <Syringe size={20} color="#8b5cf6" /> Lịch Tiêm chủng mở rộng
               </h3>
-              <button 
-                onClick={openAddVaccineModal}
-                style={{ background: '#f3e8ff', color: '#8b5cf6', border: 'none', padding: '6px 12px', borderRadius: '8px', fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
-              >
-                <Plus size={16} /> Thêm Lịch tiêm
-              </button>
+              {!isHomeReadOnly && (
+                <button 
+                  onClick={openAddVaccineModal}
+                  style={{ background: '#f3e8ff', color: '#8b5cf6', border: 'none', padding: '6px 12px', borderRadius: '8px', fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
+                >
+                  <Plus size={16} /> Thêm Lịch tiêm
+                </button>
+              )}
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
@@ -2240,8 +2270,12 @@ const HealthCare: React.FC = () => {
                       }}>
                         {vac.status === 'completed' ? 'Đã hoàn thành' : 'Sắp diễn ra'}
                       </span>
-                      <button onClick={() => openEditVaccineModal(vac)} style={{ border: 'none', background: 'none', color: '#3b82f6', cursor: 'pointer', padding: '2px' }} title="Sửa"><Edit size={16} /></button>
-                      <button onClick={() => handleDeleteVaccine(vac.id)} style={{ border: 'none', background: 'none', color: '#ef4444', cursor: 'pointer', padding: '2px' }} title="Xóa"><Trash2 size={16} /></button>
+                      {!isHomeReadOnly && (
+                        <>
+                          <button onClick={() => openEditVaccineModal(vac)} style={{ border: 'none', background: 'none', color: '#3b82f6', cursor: 'pointer', padding: '2px' }} title="Sửa"><Edit size={16} /></button>
+                          <button onClick={() => handleDeleteVaccine(vac.id)} style={{ border: 'none', background: 'none', color: '#ef4444', cursor: 'pointer', padding: '2px' }} title="Xóa"><Trash2 size={16} /></button>
+                        </>
+                      )}
                     </div>
                   </div>
                   <div style={{ fontSize: '0.85rem', color: 'var(--text-muted, #64748b)', margin: '6px 0' }}>
@@ -2263,12 +2297,14 @@ const HealthCare: React.FC = () => {
               <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800, color: 'var(--text-main, #1e293b)', display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <AlertTriangle size={20} color="#ef4444" /> Cảnh báo Ổ dịch & Y tế Dự phòng
               </h3>
-              <button 
-                onClick={openAddEpidemicModal}
-                style={{ background: '#fef2f2', color: '#ef4444', border: 'none', padding: '6px 12px', borderRadius: '8px', fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
-              >
-                <Plus size={16} /> Báo Dịch bệnh
-              </button>
+              {!isHomeReadOnly && (
+                <button 
+                  onClick={openAddEpidemicModal}
+                  style={{ background: '#fef2f2', color: '#ef4444', border: 'none', padding: '6px 12px', borderRadius: '8px', fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
+                >
+                  <Plus size={16} /> Báo Dịch bệnh
+                </button>
+              )}
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
@@ -2282,8 +2318,12 @@ const HealthCare: React.FC = () => {
                       <span style={{ background: '#ef4444', color: 'white', fontSize: '0.75rem', padding: '2px 8px', borderRadius: '10px', fontWeight: 700 }}>
                         Rủi ro: {epi.risk_level.toUpperCase()}
                       </span>
-                      <button onClick={() => openEditEpidemicModal(epi)} style={{ border: 'none', background: 'none', color: '#3b82f6', cursor: 'pointer', padding: '2px' }} title="Sửa"><Edit size={16} /></button>
-                      <button onClick={() => handleDeleteEpidemic(epi.id)} style={{ border: 'none', background: 'none', color: '#ef4444', cursor: 'pointer', padding: '2px' }} title="Xóa"><Trash2 size={16} /></button>
+                      {!isHomeReadOnly && (
+                        <>
+                          <button onClick={() => openEditEpidemicModal(epi)} style={{ border: 'none', background: 'none', color: '#3b82f6', cursor: 'pointer', padding: '2px' }} title="Sửa"><Edit size={16} /></button>
+                          <button onClick={() => handleDeleteEpidemic(epi.id)} style={{ border: 'none', background: 'none', color: '#ef4444', cursor: 'pointer', padding: '2px' }} title="Xóa"><Trash2 size={16} /></button>
+                        </>
+                      )}
                     </div>
                   </div>
                   <div style={{ fontSize: '0.85rem', color: '#7f1d1d', margin: '6px 0', fontWeight: 600 }}>
@@ -2307,12 +2347,14 @@ const HealthCare: React.FC = () => {
             <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800, color: 'var(--text-main, #1e293b)', display: 'flex', alignItems: 'center', gap: '8px' }}>
               <Baby size={22} color="#ec4899" /> Hồ sơ Chăm sóc Sức khỏe Sinh sản & Dân số TDP
             </h3>
-            <button 
-              onClick={openAddFertilityModal}
-              style={{ background: '#fce7f3', color: '#ec4899', border: 'none', padding: '8px 16px', borderRadius: '8px', fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
-            >
-              <Plus size={16} /> Thêm Hồ sơ Thai sản / Sinh
-            </button>
+            {!isHomeReadOnly && (
+              <button 
+                onClick={openAddFertilityModal}
+                style={{ background: '#fce7f3', color: '#ec4899', border: 'none', padding: '8px 16px', borderRadius: '8px', fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
+              >
+                <Plus size={16} /> Thêm Hồ sơ Thai sản / Sinh
+              </button>
+            )}
           </div>
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.95rem' }}>
@@ -2324,7 +2366,7 @@ const HealthCare: React.FC = () => {
                   <th style={{ padding: '12px 16px', fontWeight: 700 }}>Dự sinh / Ngày sinh</th>
                   <th style={{ padding: '12px 16px', fontWeight: 700 }}>Thông tin con</th>
                   <th style={{ padding: '12px 16px', fontWeight: 700 }}>Con thứ 3+</th>
-                  <th style={{ padding: '12px 16px', fontWeight: 700, textAlign: 'right' }}>Thao tác</th>
+                  {!isHomeReadOnly && <th style={{ padding: '12px 16px', fontWeight: 700, textAlign: 'right' }}>Thao tác</th>}
                 </tr>
               </thead>
               <tbody>
@@ -2360,22 +2402,24 @@ const HealthCare: React.FC = () => {
                         <span style={{ color: '#10b981', fontWeight: 600 }}>Không</span>
                       )}
                     </td>
-                    <td style={{ padding: '12px 16px', textAlign: 'right' }}>
-                      <button 
-                        onClick={() => openEditFertilityModal(f)}
-                        style={{ border: 'none', background: 'transparent', color: '#3b82f6', cursor: 'pointer', padding: '6px' }}
-                        title="Chỉnh sửa hồ sơ thai sản"
-                      >
-                        <Edit size={18} />
-                      </button>
-                      <button 
-                        onClick={() => handleDeleteFertilityRecord(f.id)}
-                        style={{ border: 'none', background: 'transparent', color: '#ef4444', cursor: 'pointer', padding: '6px', marginLeft: '6px' }}
-                        title="Xóa hồ sơ thai sản"
-                      >
-                        <Trash2 size={18} />
-                      </button>
-                    </td>
+                    {!isHomeReadOnly && (
+                      <td style={{ padding: '12px 16px', textAlign: 'right' }}>
+                        <button 
+                          onClick={() => openEditFertilityModal(f)}
+                          style={{ border: 'none', background: 'transparent', color: '#3b82f6', cursor: 'pointer', padding: '6px' }}
+                          title="Chỉnh sửa hồ sơ thai sản"
+                        >
+                          <Edit size={18} />
+                        </button>
+                        <button 
+                          onClick={() => handleDeleteFertilityRecord(f.id)}
+                          style={{ border: 'none', background: 'transparent', color: '#ef4444', cursor: 'pointer', padding: '6px', marginLeft: '6px' }}
+                          title="Xóa hồ sơ thai sản"
+                        >
+                          <Trash2 size={18} />
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -2391,12 +2435,14 @@ const HealthCare: React.FC = () => {
             <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800, color: 'var(--text-main, #1e293b)', display: 'flex', alignItems: 'center', gap: '8px' }}>
               <PhoneCall size={22} color="#ef4444" /> Danh bạ Hotline Cấp cứu & Y tế Địa phương
             </h3>
-            <button 
-              onClick={openAddEmergencyModal}
-              style={{ background: '#fef2f2', color: '#ef4444', border: 'none', padding: '8px 16px', borderRadius: '8px', fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
-            >
-              <Plus size={16} /> Thêm Hotline Khẩn cấp
-            </button>
+            {!isHomeReadOnly && (
+              <button 
+                onClick={openAddEmergencyModal}
+                style={{ background: '#fef2f2', color: '#ef4444', border: 'none', padding: '8px 16px', borderRadius: '8px', fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
+              >
+                <Plus size={16} /> Thêm Hotline Khẩn cấp
+              </button>
+            )}
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '16px' }}>
@@ -2412,10 +2458,12 @@ const HealthCare: React.FC = () => {
                   position: 'relative'
                 }}
               >
-                <div style={{ position: 'absolute', top: '16px', right: '16px', display: 'flex', gap: '4px' }}>
-                  <button onClick={() => openEditEmergencyModal(c)} style={{ border: 'none', background: 'white', color: '#3b82f6', cursor: 'pointer', padding: '6px', borderRadius: '6px', boxShadow: '0 1px 3px rgba(0,0,0,0.1)' }} title="Sửa Hotline"><Edit size={16} /></button>
-                  <button onClick={() => handleDeleteEmergencyContact(c.id)} style={{ border: 'none', background: 'white', color: '#ef4444', cursor: 'pointer', padding: '6px', borderRadius: '6px', boxShadow: '0 1px 3px rgba(0,0,0,0.1)' }} title="Xóa Hotline"><Trash2 size={16} /></button>
-                </div>
+                {!isHomeReadOnly && (
+                  <div style={{ position: 'absolute', top: '16px', right: '16px', display: 'flex', gap: '4px' }}>
+                    <button onClick={() => openEditEmergencyModal(c)} style={{ border: 'none', background: 'white', color: '#3b82f6', cursor: 'pointer', padding: '6px', borderRadius: '6px', boxShadow: '0 1px 3px rgba(0,0,0,0.1)' }} title="Sửa Hotline"><Edit size={16} /></button>
+                    <button onClick={() => handleDeleteEmergencyContact(c.id)} style={{ border: 'none', background: 'white', color: '#ef4444', cursor: 'pointer', padding: '6px', borderRadius: '6px', boxShadow: '0 1px 3px rgba(0,0,0,0.1)' }} title="Xóa Hotline"><Trash2 size={16} /></button>
+                  </div>
+                )}
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '12px' }}>
                   <div style={{ background: '#ef4444', color: 'white', padding: '10px', borderRadius: '10px' }}>
@@ -2448,20 +2496,22 @@ const HealthCare: React.FC = () => {
                 {c.address && <div style={{ fontSize: '0.82rem', color: 'var(--text-muted, #64748b)', marginBottom: '4px' }}>📍 {c.address}</div>}
                 {c.notes && <div style={{ fontSize: '0.8rem', color: 'var(--text-muted, #64748b)', fontStyle: 'italic', marginBottom: '12px' }}>ℹ️ {c.notes}</div>}
 
-                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', paddingTop: '10px', borderTop: '1px dashed rgba(239, 68, 68, 0.2)' }}>
-                  <button 
-                    onClick={() => openEditEmergencyModal(c)}
-                    style={{ border: 'none', background: '#eff6ff', color: '#2563eb', padding: '6px 14px', borderRadius: '8px', fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
-                  >
-                    <Edit size={14} /> Chỉnh sửa
-                  </button>
-                  <button 
-                    onClick={() => handleDeleteEmergencyContact(c.id)}
-                    style={{ border: 'none', background: '#fef2f2', color: '#ef4444', padding: '6px 14px', borderRadius: '8px', fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
-                  >
-                    <Trash2 size={14} /> Xóa
-                  </button>
-                </div>
+                {!isHomeReadOnly && (
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', paddingTop: '10px', borderTop: '1px dashed rgba(239, 68, 68, 0.2)' }}>
+                    <button 
+                      onClick={() => openEditEmergencyModal(c)}
+                      style={{ border: 'none', background: '#eff6ff', color: '#2563eb', padding: '6px 14px', borderRadius: '8px', fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
+                    >
+                      <Edit size={14} /> Chỉnh sửa
+                    </button>
+                    <button 
+                      onClick={() => handleDeleteEmergencyContact(c.id)}
+                      style={{ border: 'none', background: '#fef2f2', color: '#ef4444', padding: '6px 14px', borderRadius: '8px', fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
+                    >
+                      <Trash2 size={14} /> Xóa
+                    </button>
+                  </div>
+                )}
               </div>
             ))}
           </div>

@@ -178,6 +178,7 @@ const Households = () => {
   const isWardAdmin = userRoleVal === 'ward_admin' || userRoleVal === 'super_admin';
 
   const isDemoRole = currentRole === 'demo' || currentRole === 'trang_chu';
+  const isHomeReadOnly = isDemoRole || localStorage.getItem('guest_mode') === 'true';
   const isCanBoChung = currentRole === 'chung' || currentRole === 'admin' || currentRole === 'to_truong' || currentRole === 'all' || currentRole === 'can_bo_chung';
   const canPrintExport = !isThuQuy && isCanBoChung && !isDemoRole && localStorage.getItem('guest_mode') !== 'true';
 
@@ -1179,6 +1180,10 @@ const Households = () => {
   ];
 
   const handleUpdateRelationship = async (member: Resident, newRelationship: string) => {
+    if (isGuest) {
+      showToast('Bạn không có quyền chỉnh sửa!', 'warning');
+      return;
+    }
     try {
       await db.saveResident({
         ...member,
@@ -1192,6 +1197,10 @@ const Households = () => {
   };
 
   const handlePrintHousehold = (h: Household) => {
+    if (!canPrintExport) {
+      showToast('Vai trò hiện tại không có quyền in hoặc xuất file!', 'warning');
+      return;
+    }
     const members = getHouseholdMembers(h.id);
     const headName = getHeadName(h);
     const tdpName = localStorage.getItem('tdp_name') || 'Nam Sầm Sơn';
@@ -1730,6 +1739,10 @@ const Households = () => {
 
   // ─── Hàm in danh sách A4 ───
   const handlePrintList = () => {
+    if (!canPrintExport) {
+      showToast('Vai trò hiện tại không có quyền in hoặc xuất file!', 'warning');
+      return;
+    }
     if (filteredHouseholds.length === 0) {
       showToast('Không có dữ liệu để in!', 'warning');
       return;
@@ -1933,6 +1946,10 @@ const Households = () => {
 
   // ─── Hàm xuất Excel danh sách ───
   const handleExportListExcel = async () => {
+    if (!canPrintExport) {
+      showToast('Vai trò hiện tại không có quyền in hoặc xuất file!', 'warning');
+      return;
+    }
     if (filteredHouseholds.length === 0) {
       showToast('Không có dữ liệu để xuất!', 'warning');
       return;
@@ -3017,9 +3034,9 @@ const Households = () => {
                   <tr>
                     <th>Họ và tên</th>
                     <th>Quan hệ chủ hộ</th>
-                    <th>Ngày sinh</th>
-                    <th>CCCD</th>
-                    <th>Số điện thoại</th>
+                    {!isHomeReadOnly && <th>Ngày sinh</th>}
+                    {!isHomeReadOnly && <th>CCCD</th>}
+                    {!isHomeReadOnly && <th>Số điện thoại</th>}
                     <th>Nghề nghiệp</th>
                     <th>Trạng thái</th>
                     {!isGuest && <th>Biến động hộ</th>}
@@ -3038,6 +3055,8 @@ const Households = () => {
                             <span className="relation-badge head">Chủ hộ</span>
                           ) : isDeceased ? (
                             <span style={{ color: '#cbd5e1', fontStyle: 'italic', fontSize: '0.85rem' }}>—</span>
+                          ) : isGuest ? (
+                            <span style={{ color: '#475569', fontSize: '0.9rem' }}>{member.relationship_with_head || 'Thành viên'}</span>
                           ) : (
                             <select
                               className="relation-select"
@@ -3052,16 +3071,22 @@ const Households = () => {
                           )}
                         </td>
 
-                        <td style={{ color: '#475569' }}>{formatToDisplayDate(member.dob)}</td>
-                        <td>
-                          <code style={{ fontFamily: 'monospace', fontSize: '0.88rem', color: '#334155' }}>{member.cccd || '—'}</code>
-                          {member.cccd_issue_date && (
-                            <div style={{ fontSize: '0.72rem', color: '#64748b', marginTop: '2px' }}>
-                              Cấp: {formatToDisplayDate(member.cccd_issue_date)}
-                            </div>
-                          )}
-                        </td>
-                        <td style={{ color: '#475569' }}>{member.phone || '—'}</td>
+                        {!isHomeReadOnly && (
+                          <td style={{ color: '#475569' }}>{formatToDisplayDate(member.dob)}</td>
+                        )}
+                        {!isHomeReadOnly && (
+                          <td>
+                            <code style={{ fontFamily: 'monospace', fontSize: '0.88rem', color: '#334155' }}>{member.cccd || '—'}</code>
+                            {member.cccd_issue_date && (
+                              <div style={{ fontSize: '0.72rem', color: '#64748b', marginTop: '2px' }}>
+                                Cấp: {formatToDisplayDate(member.cccd_issue_date)}
+                              </div>
+                            )}
+                          </td>
+                        )}
+                        {!isHomeReadOnly && (
+                          <td style={{ color: '#475569' }}>{member.phone || '—'}</td>
+                        )}
                         <td style={{ color: '#475569' }}>{member.occupation || 'Tự do'}</td>
                         <td>
                           <span className={`status-tag ${member.status}`}>
@@ -3130,7 +3155,7 @@ const Households = () => {
                   })}
                   {getHouseholdMembers(viewingMembersHousehold.id).length === 0 && (
                     <tr>
-                      <td colSpan={isGuest ? 7 : 8} style={{textAlign: 'center', padding: '24px', color: 'var(--text-muted)'}}>
+                      <td colSpan={isHomeReadOnly ? 4 : isGuest ? 7 : 8} style={{textAlign: 'center', padding: '24px', color: 'var(--text-muted)'}}>
                         Hộ gia đình này hiện chưa khai báo nhân khẩu. Vui lòng thêm nhân khẩu ở tab "Quản lý Nhân khẩu".
                       </td>
                     </tr>

@@ -30,7 +30,7 @@ const WardDocuments = () => {
     return () => window.removeEventListener('role-changed', handleRoleChange);
   }, []);
 
-  const isDemoRole = currentRole === 'demo' || currentRole === 'trang_chu';
+  const isDemoRole = currentRole === 'demo' || currentRole === 'trang_chu' || localStorage.getItem('guest_mode') === 'true';
 
   const getWardAdminUid = async (wardId: string): Promise<string | null> => {
     if (!supabase) return null;
@@ -858,7 +858,7 @@ const WardDocuments = () => {
                   <td style={{ padding: '12px 15px', fontWeight: d.is_read ? '400' : '600' }}>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                       <span>{d.title}</span>
-                      {d.file_url && (
+                      {d.file_url && !isDemoRole && (
                         <div style={{ marginTop: '4px' }}>
                           <a 
                             href={d.file_url} 
@@ -970,7 +970,7 @@ const WardDocuments = () => {
                     <td style={{ padding: '12px 15px' }}>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                         <span style={{ fontWeight: '600' }}>{r.title}</span>
-                        {r.file_url && (
+                        {r.file_url && !isDemoRole && (
                           <div style={{ marginTop: '4px' }}>
                             <a 
                               href={r.file_url} 
@@ -1140,16 +1140,18 @@ const WardDocuments = () => {
                           alt={viewingDoc.file_name} 
                           style={{ maxWidth: '100%', maxHeight: '180px', objectFit: 'contain', border: '1px solid #e2e8f0', borderRadius: '6px', padding: '4px', background: '#f8fafc' }} 
                         />
-                        <a 
-                          href={viewingDoc.file_url} 
-                          download={viewingDoc.file_name}
-                          className="btn-3d-primary"
-                          style={{ textDecoration: 'none', justifyContent: 'center' }}
-                        >
-                          📎 Tải ảnh xuống ({viewingDoc.file_name})
-                        </a>
+                        {!isDemoRole && (
+                          <a 
+                            href={viewingDoc.file_url} 
+                            download={viewingDoc.file_name}
+                            className="btn-3d-primary"
+                            style={{ textDecoration: 'none', justifyContent: 'center' }}
+                          >
+                            📎 Tải ảnh xuống ({viewingDoc.file_name})
+                          </a>
+                        )}
                       </div>
-                    ) : (
+                    ) : !isDemoRole ? (
                       <a 
                         href={viewingDoc.file_url} 
                         download={viewingDoc.file_name}
@@ -1158,6 +1160,8 @@ const WardDocuments = () => {
                       >
                         📎 Tải tệp xuống ({viewingDoc.file_name})
                       </a>
+                    ) : (
+                      <span style={{ fontSize: '12.5px', color: '#64748b' }}>📎 {viewingDoc.file_name} (chỉ xem trong vai trò Trang chủ)</span>
                     )}
                   </div>
                 </div>

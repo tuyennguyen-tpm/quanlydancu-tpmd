@@ -3039,7 +3039,7 @@ const App = () => {
       }
     }
     if (isGuestMode) {
-      return !['households', 'residents', 'residents-temp', 'residents-changes', 'meetings-party', 'meetings-front', 'party-cell', 'ai-assistant', 'ward-funds', 'treasurer', 'settings', 'sponsors'].includes(item.id);
+      return !['residents', 'residents-temp', 'residents-changes', 'meetings-party', 'meetings-front', 'party-cell', 'ai-assistant', 'ward-funds', 'treasurer', 'settings', 'sponsors'].includes(item.id);
     }
     if (item.id === 'finance' || item.id === 'sponsors') {
       const currentActionRole = localStorage.getItem('current_role') || userRole;

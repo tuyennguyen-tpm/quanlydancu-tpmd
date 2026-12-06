@@ -141,10 +141,13 @@ const Dashboard = () => {
     return () => window.removeEventListener('role-changed', handleRoleChange);
   }, []);
 
-  const isAdmin = currentRole === 'admin' || 
+  const isDemoRole = currentRole === 'demo' || currentRole === 'trang_chu';
+  const isReadOnlyHome = isGuest || isDemoRole;
+  const isAdmin = !isReadOnlyHome && (
+                  currentRole === 'admin' || 
                   currentRole === 'to_truong' ||
                   localStorage.getItem('user_role') === 'super_admin' || 
-                  localStorage.getItem('user_role') === 'ward_admin';
+                  localStorage.getItem('user_role') === 'ward_admin');
 
   const [hiddenTaskIds, setHiddenTaskIds] = useState<string[]>(() => {
     try {
@@ -505,6 +508,13 @@ const Dashboard = () => {
   }, []);
 
   const handleQuickAction = (tabId: string, customEvent?: string) => {
+    if (isReadOnlyHome) {
+      const blockedTabs = ['residents', 'residents-temp', 'residents-changes', 'finance', 'ward-funds', 'treasurer', 'sponsors', 'party-cell', 'meetings-party', 'meetings-front', 'ai-assistant', 'settings'];
+      if (blockedTabs.includes(tabId) || customEvent) {
+        showToast('Vai trò Trang chủ chỉ được xem, không được phép chỉnh sửa hoặc truy cập mục này!', 'warning');
+        return;
+      }
+    }
     window.dispatchEvent(new CustomEvent('change-tab', { detail: tabId }));
     if (customEvent) {
       setTimeout(() => {
@@ -515,6 +525,10 @@ const Dashboard = () => {
 
   // Professional Excel report exporter using ExcelJS
   const handleExportReport = async () => {
+    if (isReadOnlyHome) {
+      showToast('Vai trò Trang chủ không được phép xuất file!', 'warning');
+      return;
+    }
     try {
       const tdpNameText = localStorage.getItem('tdp_name') || 'Quảng Giao';
       const [hList, rList] = await Promise.all([
@@ -776,10 +790,12 @@ const Dashboard = () => {
         <div style={{ fontSize: '11.5px', color: 'var(--text-muted)', marginRight: 'auto', alignSelf: 'center', fontWeight: '500' }}>
           Dữ liệu cập nhật lần cuối: {lastUpdateTime}
         </div>
-        <button className="btn-secondary" onClick={() => handleQuickAction('finance')} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '8px 14px', borderRadius: '8px', fontSize: '0.82rem' }}>
-          Quản lý thu chi
-        </button>
-        {!isGuest && (
+        {!isReadOnlyHome && (
+          <button className="btn-secondary" onClick={() => handleQuickAction('finance')} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '8px 14px', borderRadius: '8px', fontSize: '0.82rem' }}>
+            Quản lý thu chi
+          </button>
+        )}
+        {!isReadOnlyHome && (
           <button className="btn-primary" onClick={() => handleQuickAction('residents', 'open-add-resident-modal')} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '8px 14px', borderRadius: '8px', fontSize: '0.82rem' }}>
             <svg width="14" height="14" fill="none" stroke="white" viewBox="0 0 24 24" strokeWidth="2"><path d="M16 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2" /><circle cx="8.5" cy="7" r="4" /><line x1="20" y1="8" x2="20" y2="14" /><line x1="23" y1="11" x2="17" y2="11" /></svg>
             Thêm nhân khẩu mới
@@ -1168,12 +1184,14 @@ const Dashboard = () => {
                 </div>
                 <div className="q-label" style={{ fontSize: '11px', fontWeight: '500', color: 'var(--text-secondary)', textAlign: 'center', lineHeight: '1.3' }}>Phản ánh mới</div>
               </div>
-              <div className="quick-btn" onClick={handleExportReport} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '7px', padding: '14px 8px', background: 'var(--bg-main)', borderRadius: '10px', cursor: 'pointer', transition: 'all 0.2s', border: '1px solid transparent' }}>
-                <div className="q-icon" style={{ background: '#E0F2FE', width: '36px', height: '36px', borderRadius: '9px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  <svg width="18" height="18" fill="none" stroke="#0284C7" strokeWidth="2" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" /></svg>
+              {!isReadOnlyHome && (
+                <div className="quick-btn" onClick={handleExportReport} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '7px', padding: '14px 8px', background: 'var(--bg-main)', borderRadius: '10px', cursor: 'pointer', transition: 'all 0.2s', border: '1px solid transparent' }}>
+                  <div className="q-icon" style={{ background: '#E0F2FE', width: '36px', height: '36px', borderRadius: '9px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <svg width="18" height="18" fill="none" stroke="#0284C7" strokeWidth="2" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" /></svg>
+                  </div>
+                  <div className="q-label" style={{ fontSize: '11px', fontWeight: '500', color: 'var(--text-secondary)', textAlign: 'center', lineHeight: '1.3' }}>Xuất Excel</div>
                 </div>
-                <div className="q-label" style={{ fontSize: '11px', fontWeight: '500', color: 'var(--text-secondary)', textAlign: 'center', lineHeight: '1.3' }}>Xuất Excel</div>
-              </div>
+              )}
             </div>
 
             {/* Quick statistics table */}
