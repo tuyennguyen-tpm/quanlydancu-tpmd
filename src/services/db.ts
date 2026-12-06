@@ -3388,30 +3388,141 @@ const seedPartyMembers: PartyMember[] = [
   { id: 'PM003', full_name: 'Trần Văn Cường', party_code: 'DV-0003', join_date: '2018-07-27', probation_date: '2017-07-27', position: 'member', status: 'official', created_at: new Date().toISOString() },
 ];
 
+const getLocalPartyGenderMap = (): Record<string, 'male' | 'female'> => {
+  try {
+    const raw = localStorage.getItem('party_member_genders');
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+};
+
+const setLocalPartyGenderMap = (map: Record<string, 'male' | 'female'>) => {
+  try {
+    localStorage.setItem('party_member_genders', JSON.stringify(map));
+  } catch { /* ignore */ }
+};
+
+const syncPartyGenderMapToCloud = async (map: Record<string, 'male' | 'female'>) => {
+  if (!supabase) return;
+  try {
+    let uId = await getSessionUserId();
+    if (!uId) {
+      uId = localStorage.getItem('supabase_user_id') || '';
+    }
+    if (uId) {
+      await supabase.from('app_config').upsert({
+        user_id: uId,
+        key: 'party_member_genders',
+        value: JSON.stringify(map),
+        updated_at: new Date().toISOString()
+      });
+    }
+  } catch (e) {
+    console.warn('Sync party_member_genders error:', e);
+  }
+};
+
+const getLocalPartyExemptMap = (): Record<string, boolean> => {
+  try {
+    const raw = localStorage.getItem('party_member_exempt');
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+};
+
+const setLocalPartyExemptMap = (map: Record<string, boolean>) => {
+  try {
+    localStorage.setItem('party_member_exempt', JSON.stringify(map));
+  } catch { /* ignore */ }
+};
+
+const syncPartyExemptMapToCloud = async (map: Record<string, boolean>) => {
+  if (!supabase) return;
+  try {
+    let uId = await getSessionUserId();
+    if (!uId) {
+      uId = localStorage.getItem('supabase_user_id') || '';
+    }
+    if (uId) {
+      await supabase.from('app_config').upsert({
+        user_id: uId,
+        key: 'party_member_exempt',
+        value: JSON.stringify(map),
+        updated_at: new Date().toISOString()
+      });
+    }
+  } catch (e) {
+    console.warn('Sync party_member_exempt error:', e);
+  }
+};
+
 export const partyDb = {
   // --- Đảng viên ---
   getPartyMembers: async (): Promise<PartyMember[]> => {
-    const localList = getStorageItem<PartyMember[]>('party_members', seedPartyMembers);
+    // Dọn 1 lần lỗi cũ tự gán cứng gender='male' hàng loạt trong localStorage
+    let localList = getStorageItem<PartyMember[]>('party_members', seedPartyMembers);
+    let genderMap = getLocalPartyGenderMap();
+    let exemptMap = getLocalPartyExemptMap();
+    if (!localStorage.getItem('party_gender_bugfix_v1')) {
+      localList = localList.map(m => {
+        const explicit = genderMap[m.id] || genderMap[mapToUUID(m.id)];
+        return { ...m, gender: explicit || undefined };
+      });
+      setStorageItem('party_members', localList);
+      localStorage.setItem('party_gender_bugfix_v1', 'true');
+    }
+
     if (supabase) {
       try {
         let query = supabase.from('party_members').select('*').order('created_at', { ascending: true });
+        let cfgQuery = supabase.from('app_config').select('key, value').in('key', ['party_member_genders', 'party_member_exempt']);
         const tenantFilter = getTenantFilter();
         // Bảng party_members dùng user_id, không có cột ward_id
         if (tenantFilter && tenantFilter.field === 'user_id') {
           query = query.eq('user_id', tenantFilter.value);
+          cfgQuery = cfgQuery.eq('user_id', tenantFilter.value);
         }
-        const { data, error } = await query;
+        const [{ data, error }, { data: cfgData }] = await Promise.all([query, cfgQuery]);
+        if (cfgData && cfgData.length > 0) {
+          for (const row of cfgData as any[]) {
+            try {
+              const parsed = JSON.parse(row.value);
+              if (parsed && typeof parsed === 'object') {
+                if (row.key === 'party_member_genders') {
+                  genderMap = { ...genderMap, ...parsed };
+                } else if (row.key === 'party_member_exempt') {
+                  exemptMap = { ...exemptMap, ...parsed };
+                }
+              }
+            } catch { /* ignore */ }
+          }
+          setLocalPartyGenderMap(genderMap);
+          setLocalPartyExemptMap(exemptMap);
+        }
+
         if (!error && data && data.length > 0) {
-          // Kết hợp dữ liệu từ Supabase với các trường mở rộng đã lưu trong localStorage (gender, fee_category, salary_base, wage_zone)
+          // Kết hợp dữ liệu từ Supabase với giới tính & miễn sinh hoạt đã lưu rõ ràng
           const merged = data.map((remote: any) => {
             const local = localList.find(l => l.id === remote.id || mapToUUID(l.id) === remote.id);
+            const explicitGender =
+              genderMap[remote.id] ||
+              (local?.id ? genderMap[local.id] : undefined) ||
+              (remote.gender === 'male' || remote.gender === 'female' ? remote.gender : undefined);
+            const explicitExempt =
+              exemptMap[remote.id] !== undefined
+                ? exemptMap[remote.id]
+                : (local?.id && exemptMap[local.id] !== undefined
+                    ? exemptMap[local.id]
+                    : (local?.is_exempt_party_activities ?? remote.is_exempt_party_activities ?? false));
             return {
               ...remote,
-              gender: local?.gender || remote.gender || 'male',
+              gender: explicitGender,
               fee_category: local?.fee_category || remote.fee_category || 'bhxh',
               salary_base: local?.salary_base ?? remote.salary_base ?? 0,
               wage_zone: local?.wage_zone ?? remote.wage_zone ?? 3,
-              is_exempt_party_activities: local?.is_exempt_party_activities ?? remote.is_exempt_party_activities ?? false,
+              is_exempt_party_activities: explicitExempt,
             };
           });
           setStorageItem('party_members', merged);
@@ -3429,9 +3540,26 @@ export const partyDb = {
     };
     const full: PartyMember = { ...cleanMember, created_at: member.created_at || new Date().toISOString() } as PartyMember;
 
+    // Lưu bản đồ giới tính & miễn sinh hoạt riêng bền vững (cả local + đồng bộ Supabase app_config)
+    if (full.gender === 'male' || full.gender === 'female') {
+      const genderMap = getLocalPartyGenderMap();
+      genderMap[full.id] = full.gender;
+      genderMap[mapToUUID(full.id)] = full.gender;
+      setLocalPartyGenderMap(genderMap);
+      syncPartyGenderMapToCloud(genderMap);
+    }
+    if (typeof full.is_exempt_party_activities === 'boolean') {
+      const exemptMap = getLocalPartyExemptMap();
+      exemptMap[full.id] = full.is_exempt_party_activities;
+      exemptMap[mapToUUID(full.id)] = full.is_exempt_party_activities;
+      setLocalPartyExemptMap(exemptMap);
+      syncPartyExemptMapToCloud(exemptMap);
+    }
+
     // Luôn ghi đè cập nhật localStorage trước để không bao giờ mất dữ liệu cục bộ
     const list = getStorageItem<PartyMember[]>('party_members', seedPartyMembers);
-    const idx = list.findIndex(m => m.id === member.id);
+    const mappedId = mapToUUID(member.id);
+    const idx = list.findIndex(m => m.id === member.id || mapToUUID(m.id) === mappedId);
     if (idx >= 0) list[idx] = full; else list.push(full);
     setStorageItem('party_members', list);
 
@@ -3444,7 +3572,7 @@ export const partyDb = {
         // Chỉ gửi các cột chuẩn tồn tại trong bảng Supabase party_members để tránh lỗi 400
         const safeStatus = ['official', 'probation', 'inactive'].includes(full.status) ? full.status : 'official';
         const safePayload: any = {
-          id: mapToUUID(full.id),
+          id: mappedId,
           user_id: uId,
           resident_id: full.resident_id ? mapToUUID(full.resident_id) : null,
           full_name: full.full_name,
@@ -3461,7 +3589,7 @@ export const partyDb = {
 
         const { error } = await supabase.from('party_members').upsert(safePayload).select().maybeSingle();
         if (error) {
-          if (error.code === '42703') {
+          if (error.code === '42703' || error.code === 'PGRST204' || error.message?.includes('column') || error.message?.includes('schema cache')) {
             delete safePayload.party_group;
             delete safePayload.gender;
             await supabase.from('party_members').upsert(safePayload).select().maybeSingle();
@@ -3478,11 +3606,36 @@ export const partyDb = {
   savePartyMembersBatch: async (membersList: PartyMember[]): Promise<void> => {
     if (!membersList || membersList.length === 0) return;
 
+    const genderMap = getLocalPartyGenderMap();
+    const exemptMap = getLocalPartyExemptMap();
+    let genderChanged = false;
+    let exemptChanged = false;
+    for (const m of membersList) {
+      if (m.gender === 'male' || m.gender === 'female') {
+        genderMap[m.id] = m.gender;
+        genderMap[mapToUUID(m.id)] = m.gender;
+        genderChanged = true;
+      }
+      if (typeof m.is_exempt_party_activities === 'boolean') {
+        exemptMap[m.id] = m.is_exempt_party_activities;
+        exemptMap[mapToUUID(m.id)] = m.is_exempt_party_activities;
+        exemptChanged = true;
+      }
+    }
+    if (genderChanged) {
+      setLocalPartyGenderMap(genderMap);
+      syncPartyGenderMapToCloud(genderMap);
+    }
+    if (exemptChanged) {
+      setLocalPartyExemptMap(exemptMap);
+      syncPartyExemptMapToCloud(exemptMap);
+    }
+
     // 1. Cập nhật localStorage ngay lập tức
     const currentList = getStorageItem<PartyMember[]>('party_members', seedPartyMembers);
-    const updatedMap = new Map(currentList.map(m => [m.id, m]));
+    const updatedMap = new Map(currentList.map(m => [mapToUUID(m.id), m]));
     for (const m of membersList) {
-      updatedMap.set(m.id, m);
+      updatedMap.set(mapToUUID(m.id), m);
     }
     const newList = Array.from(updatedMap.values());
     setStorageItem('party_members', newList);
@@ -3517,7 +3670,7 @@ export const partyDb = {
         for (let i = 0; i < safePayloads.length; i += 100) {
           const chunk = safePayloads.slice(i, i + 100);
           const { error } = await supabase.from('party_members').upsert(chunk);
-          if (error && error.code === '42703') {
+          if (error && (error.code === '42703' || error.code === 'PGRST204' || error.message?.includes('column') || error.message?.includes('schema cache'))) {
             const strippedChunk = chunk.map(({ party_group, gender, ...rest }: any) => rest);
             await supabase.from('party_members').upsert(strippedChunk);
           }

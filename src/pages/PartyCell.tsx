@@ -619,10 +619,19 @@ const MembersTab: React.FC<{ isGuest: boolean }> = ({ isGuest }) => {
   const currentRole = localStorage.getItem('current_role') || 'mat_tran';
   const isCanBoChung = currentRole === 'chung' || currentRole === 'admin' || currentRole === 'to_truong' || currentRole === 'all' || currentRole === 'can_bo_chung';
   const canPrintExport = isCanBoChung && localStorage.getItem('guest_mode') !== 'true';
+  const canEditGender = !isGuest || (localStorage.getItem('guest_mode') !== 'true' && currentRole !== 'demo' && currentRole !== 'trang_chu' && currentRole === 'to_truong');
   const [members, setMembers] = useState<PartyMember[]>(() => {
     try {
       const saved = localStorage.getItem('party_members');
-      if (saved) return JSON.parse(saved);
+      const genderMapRaw = localStorage.getItem('party_member_genders');
+      const genderMap: Record<string, 'male' | 'female'> = genderMapRaw ? JSON.parse(genderMapRaw) : {};
+      if (saved) {
+        const parsed: PartyMember[] = JSON.parse(saved);
+        return parsed.map(m => ({
+          ...m,
+          gender: genderMap[m.id] || undefined
+        }));
+      }
     } catch { /* ignore */ }
     return [];
   });
@@ -672,6 +681,7 @@ const MembersTab: React.FC<{ isGuest: boolean }> = ({ isGuest }) => {
 
   const [selectedPartyGroup, setSelectedPartyGroup] = useState<string>('all');
   const [selectedGender, setSelectedGender] = useState<'all' | 'male' | 'female'>('all');
+  const [selectedExemptFilter, setSelectedExemptFilter] = useState<'all' | 'exempt' | 'active'>('all');
 
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState<PartyMember | null>(null);
@@ -778,7 +788,8 @@ const MembersTab: React.FC<{ isGuest: boolean }> = ({ isGuest }) => {
     setResidentSearch(res ? res.full_name : '');
     
     const inheritedGroup = getMemberPartyGroup(m);
-    const currentGender = m.gender || getMemberGender(m) || 'male';
+    const detected = getMemberGender(m);
+    const currentGender: 'male' | 'female' = detected === 'female' ? 'female' : 'male';
     setForm({
       ...m,
       gender: currentGender,
@@ -849,6 +860,52 @@ const MembersTab: React.FC<{ isGuest: boolean }> = ({ isGuest }) => {
       load();
     } catch (e: any) {
       showToast(`Lỗi: ${e.message}`, 'danger');
+    }
+  };
+
+  const handleQuickGenderChange = async (m: PartyMember, newGender: 'male' | 'female') => {
+    if (!canEditGender) {
+      showToast('Bạn không có quyền chỉnh sửa giới tính đảng viên!', 'warning');
+      return;
+    }
+    setMembers(prev => prev.map(item => (item.id === m.id ? { ...item, gender: newGender } : item)));
+    try {
+      await partyDb.savePartyMember({ ...m, gender: newGender });
+      const cleanName = m.full_name.toLowerCase().normalize('NFC').replace(/\s+/g, ' ').trim();
+      const matchedRes = residents.find(
+        r => (m.resident_id && r.id === m.resident_id) || r.full_name.toLowerCase().normalize('NFC').replace(/\s+/g, ' ').trim() === cleanName
+      );
+      if (matchedRes && matchedRes.gender !== newGender) {
+        try {
+          await db.saveResident({ ...matchedRes, gender: newGender });
+          setResidents(prev => prev.map(r => (r.id === matchedRes.id ? { ...r, gender: newGender } : r)));
+        } catch (syncErr) {
+          console.warn('Sync quick gender to resident error:', syncErr);
+        }
+      }
+      showToast(`Đã cập nhật giới tính của ${m.full_name} sang ${newGender === 'female' ? 'Nữ' : 'Nam'}!`, 'success');
+    } catch (err: any) {
+      showToast(`Lỗi lưu giới tính: ${err?.message || err}`, 'danger');
+    }
+  };
+
+  const handleQuickExemptToggle = async (m: PartyMember) => {
+    if (!canEditGender) {
+      showToast('Bạn không có quyền chỉnh sửa miễn sinh hoạt Đảng!', 'warning');
+      return;
+    }
+    const nextVal = !m.is_exempt_party_activities;
+    setMembers(prev => prev.map(item => (item.id === m.id ? { ...item, is_exempt_party_activities: nextVal } : item)));
+    try {
+      await partyDb.savePartyMember({ ...m, is_exempt_party_activities: nextVal });
+      showToast(
+        nextVal
+          ? `Đã đánh dấu miễn sinh hoạt Đảng cho đồng chí ${m.full_name}!`
+          : `Đã chuyển đồng chí ${m.full_name} về trạng thái đang sinh hoạt Đảng!`,
+        'success'
+      );
+    } catch (err: any) {
+      showToast(`Lỗi lưu miễn sinh hoạt: ${err?.message || err}`, 'danger');
     }
   };
 
@@ -1585,15 +1642,15 @@ const MembersTab: React.FC<{ isGuest: boolean }> = ({ isGuest }) => {
   }, [residents, households]);
 
   const getMemberGender = useCallback((m?: Partial<PartyMember> | null): 'male' | 'female' | 'other' => {
-    if (m?.gender) return m.gender;
+    if (m?.gender === 'male' || m?.gender === 'female') return m.gender;
     if (!m) return 'male';
-    const mName = m.full_name ? m.full_name.trim().toLowerCase() : '';
+    const mName = m.full_name ? m.full_name.normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase() : '';
 
     const res = residents.find(r => 
       (m.resident_id && r.id === m.resident_id) || 
-      (mName && r.full_name && r.full_name.trim().toLowerCase() === mName)
+      (mName && r.full_name && r.full_name.normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase() === mName)
     );
-    if (res?.gender) return res.gender;
+    if (res?.gender === 'male' || res?.gender === 'female') return res.gender;
 
     // Tự động nhận diện cho tên nữ giới Việt Nam (có chữ lót "Thị")
     if (/\bthị\b/i.test(mName)) return 'female';
@@ -1640,14 +1697,22 @@ const MembersTab: React.FC<{ isGuest: boolean }> = ({ isGuest }) => {
       if (g !== selectedGender) return false;
     }
 
+    if (selectedExemptFilter === 'exempt') {
+      if (!m.is_exempt_party_activities) return false;
+    } else if (selectedExemptFilter === 'active') {
+      if (m.is_exempt_party_activities || m.status === 'deceased') return false;
+    }
+
     return true;
-  }), [members, search, filterMilestones, selectedPartyGroup, selectedGender, getMemberPartyGroup, getMemberGender]);
+  }), [members, search, filterMilestones, selectedPartyGroup, selectedGender, selectedExemptFilter, getMemberPartyGroup, getMemberGender]);
 
   const stats = {
     total: members.filter(m => m.status !== 'deceased').length,
     official: members.filter(m => m.status === 'official').length,
     probation: members.filter(m => m.status === 'probation').length,
     party213: members.filter(m => m.status === 'party_213').length,
+    exempt: members.filter(m => m.status !== 'deceased' && !!m.is_exempt_party_activities).length,
+    activeActivities: members.filter(m => m.status !== 'deceased' && !m.is_exempt_party_activities).length,
     male: members.filter(m => m.status !== 'deceased' && getMemberGender(m) === 'male').length,
     female: members.filter(m => m.status !== 'deceased' && getMemberGender(m) === 'female').length,
   };
@@ -1903,6 +1968,19 @@ const MembersTab: React.FC<{ isGuest: boolean }> = ({ isGuest }) => {
         <div className="party-stat-card"><div className="stat-num" style={{ color: '#22c55e' }}>{stats.official}</div><div className="stat-label">Chính thức</div></div>
         <div className="party-stat-card"><div className="stat-num" style={{ color: '#f59e0b' }}>{stats.probation}</div><div className="stat-label">Dự bị</div></div>
         <div className="party-stat-card"><div className="stat-num" style={{ color: '#f43f5e' }}>{stats.party213}</div><div className="stat-label">Đảng viên 213</div></div>
+        <div
+          className="party-stat-card"
+          onClick={() => setSelectedExemptFilter(prev => (prev === 'exempt' ? 'all' : 'exempt'))}
+          title="Bấm để lọc nhanh danh sách đảng viên được miễn sinh hoạt Đảng"
+          style={{
+            cursor: 'pointer',
+            border: selectedExemptFilter === 'exempt' ? '2px solid #7c3aed' : undefined,
+            background: selectedExemptFilter === 'exempt' ? '#f5f3ff' : undefined
+          }}
+        >
+          <div className="stat-num" style={{ color: '#7c3aed' }}>{stats.exempt}</div>
+          <div className="stat-label">Miễn sinh hoạt</div>
+        </div>
       </div>
 
       {/* Cấu hình Bí thư Chi bộ */}
@@ -2069,6 +2147,32 @@ const MembersTab: React.FC<{ isGuest: boolean }> = ({ isGuest }) => {
               ))}
             </select>
           </div>
+
+          {/* Bộ lọc Miễn sinh hoạt Đảng */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', height: '38px' }}>
+            <span style={{ fontSize: '0.85rem', color: '#1e293b', fontWeight: 'bold' }}>Sinh hoạt:</span>
+            <select
+              value={selectedExemptFilter}
+              onChange={e => setSelectedExemptFilter(e.target.value as 'all' | 'exempt' | 'active')}
+              style={{
+                padding: '6px 12px',
+                borderRadius: '8px',
+                border: selectedExemptFilter !== 'all' ? '1.5px solid #7c3aed' : '1.5px solid #cbd5e1',
+                background: selectedExemptFilter !== 'all' ? '#7c3aed' : '#ffffff',
+                color: selectedExemptFilter !== 'all' ? '#ffffff' : '#1e293b',
+                fontSize: '0.85rem',
+                fontWeight: '700',
+                cursor: 'pointer',
+                height: '38px',
+                outline: 'none',
+                transition: 'all 0.2s ease-in-out'
+              }}
+            >
+              <option value="all" style={{ backgroundColor: '#ffffff', color: '#1e293b' }}>Tất cả ({stats.total})</option>
+              <option value="exempt" style={{ backgroundColor: '#ffffff', color: '#7c3aed' }}>Miễn sinh hoạt Đảng ({stats.exempt})</option>
+              <option value="active" style={{ backgroundColor: '#ffffff', color: '#15803d' }}>Đang sinh hoạt ({stats.activeActivities})</option>
+            </select>
+          </div>
         </div>
       </div>
 
@@ -2131,6 +2235,7 @@ const MembersTab: React.FC<{ isGuest: boolean }> = ({ isGuest }) => {
                 <th>Ngày vào Đảng</th>
                 <th>Tuổi Đảng</th>
                 <th>Trạng thái</th>
+                <th style={{ textAlign: 'center' }}>Miễn SH Đảng</th>
                 <th>Ghi chú</th>
                 <th></th>
               </tr>
@@ -2140,8 +2245,32 @@ const MembersTab: React.FC<{ isGuest: boolean }> = ({ isGuest }) => {
                 <tr key={m.id}>
                   <td style={{ color: '#94a3b8', fontWeight: 700 }}>{i + 1}</td>
                   <td style={{ fontWeight: 700 }}>{m.full_name}</td>
-                  <td style={{ fontWeight: 600, color: getMemberGender(m) === 'female' ? '#ec4899' : '#0284c7' }}>
-                    {getMemberGender(m) === 'female' ? '👩 Nữ' : '👨 Nam'}
+                  <td>
+                    {canEditGender ? (
+                      <select
+                        value={getMemberGender(m) === 'female' ? 'female' : 'male'}
+                        onChange={(e) => handleQuickGenderChange(m, e.target.value as 'male' | 'female')}
+                        title="Bấm để đổi giới tính Nam / Nữ"
+                        style={{
+                          padding: '3px 8px',
+                          borderRadius: '999px',
+                          fontSize: '0.8rem',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          outline: 'none',
+                          border: getMemberGender(m) === 'female' ? '1px solid #fbcfe8' : '1px solid #bae6fd',
+                          background: getMemberGender(m) === 'female' ? '#fdf2f8' : '#f0f9ff',
+                          color: getMemberGender(m) === 'female' ? '#db2777' : '#0284c7'
+                        }}
+                      >
+                        <option value="male">👨 Nam</option>
+                        <option value="female">👩 Nữ</option>
+                      </select>
+                    ) : (
+                      <span style={{ fontWeight: 600, color: getMemberGender(m) === 'female' ? '#ec4899' : '#0284c7' }}>
+                        {getMemberGender(m) === 'female' ? '👩 Nữ' : '👨 Nam'}
+                      </span>
+                    )}
                   </td>
                   <td>{m.party_code || '—'}</td>
                   <td>
@@ -2183,6 +2312,50 @@ const MembersTab: React.FC<{ isGuest: boolean }> = ({ isGuest }) => {
                     <span className="status-badge" style={{ background: `${STATUS_COLOR[m.status]}15`, color: STATUS_COLOR[m.status], border: `1px solid ${STATUS_COLOR[m.status]}30` }}>
                       {STATUS_LABEL[m.status]}
                     </span>
+                  </td>
+                  <td style={{ textAlign: 'center' }}>
+                    {canEditGender ? (
+                      <label
+                        title="Tích để đánh dấu hoặc bỏ Miễn sinh hoạt Đảng"
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          cursor: 'pointer',
+                          padding: '3px 9px',
+                          borderRadius: '999px',
+                          fontSize: '0.76rem',
+                          fontWeight: 700,
+                          userSelect: 'none',
+                          border: m.is_exempt_party_activities ? '1px solid #c4b5fd' : '1px solid #e2e8f0',
+                          background: m.is_exempt_party_activities ? '#f5f3ff' : '#f8fafc',
+                          color: m.is_exempt_party_activities ? '#6d28d9' : '#64748b'
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={!!m.is_exempt_party_activities}
+                          onChange={() => handleQuickExemptToggle(m)}
+                          style={{ cursor: 'pointer', accentColor: '#7c3aed', margin: 0 }}
+                        />
+                        <span>{m.is_exempt_party_activities ? 'Miễn SH' : 'Đang SH'}</span>
+                      </label>
+                    ) : m.is_exempt_party_activities ? (
+                      <span style={{
+                        display: 'inline-block',
+                        padding: '3px 9px',
+                        borderRadius: '999px',
+                        fontSize: '0.76rem',
+                        fontWeight: 700,
+                        background: '#f5f3ff',
+                        color: '#6d28d9',
+                        border: '1px solid #c4b5fd'
+                      }}>
+                        Miễn SH
+                      </span>
+                    ) : (
+                      <span style={{ color: '#94a3b8', fontSize: '0.8rem' }}>—</span>
+                    )}
                   </td>
                   <td style={{ color: '#64748b', maxWidth: 150, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.notes || '—'}</td>
                   <td>
@@ -2249,7 +2422,10 @@ const MembersTab: React.FC<{ isGuest: boolean }> = ({ isGuest }) => {
               <div className="party-form-row">
                 <div className="party-form-group">
                   <label>Giới tính</label>
-                  <select value={form.gender || (form.full_name ? getMemberGender(form as PartyMember) : 'male')} onChange={e => setForm(f => ({ ...f, gender: e.target.value as any }))}>
+                  <select
+                    value={form.gender === 'female' ? 'female' : 'male'}
+                    onChange={e => setForm(f => ({ ...f, gender: e.target.value as 'male' | 'female' }))}
+                  >
                     <option value="male">👨 Nam</option>
                     <option value="female">👩 Nữ</option>
                   </select>
