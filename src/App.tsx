@@ -3667,7 +3667,9 @@ const App = () => {
                     <span>Trang chủ</span>
                   </button>
                   <div className="ths-subpage-title">
-                    {menuItems.find(i => i.id === activeTab)?.label || activeTab}
+                    {activeTab === 'meetings-party'
+                      ? 'Lịch họp và biên bản chi bộ'
+                      : (menuItems.find(i => i.id === activeTab)?.label || activeTab)}
                   </div>
                   <button
                     type="button"

@@ -327,6 +327,7 @@ export const MobileHomeLauncher: React.FC<MobileHomeLauncherProps> = ({
                   {visibleItems.map((item, index) => {
                     const IconComp = item.icon;
                     const isPublicService = item.id === 'public-service';
+                    const displayLabel = item.id === 'meetings-party' ? 'Lịch họp và biên bản chi bộ' : item.label;
                     return (
                       <button
                         key={item.id}
@@ -363,7 +364,7 @@ export const MobileHomeLauncher: React.FC<MobileHomeLauncherProps> = ({
                           )}
                         </div>
                         <span className="ths-icon-label">
-                          {index + 1}. {item.label}
+                          {index + 1}. {displayLabel}
                         </span>
                       </button>
                     );
