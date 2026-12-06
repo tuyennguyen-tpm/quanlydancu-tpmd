@@ -88,7 +88,7 @@ export const MobileHomeLauncher: React.FC<MobileHomeLauncherProps> = ({
     return [
       {
         id: 'default-1',
-        headline: `CỔNG SỐ HÓA TỔ DÂN PHỐ ${tdpName.toUpperCase()}`,
+        headline: `CỔNG SỐ HÓA TDP ${tdpName.toUpperCase()}`,
         sub: `Hiện có ${new Intl.NumberFormat('vi-VN').format(householdCount)} hộ gia đình • ${new Intl.NumberFormat('vi-VN').format(residentCount)} nhân khẩu đang quản lý.`,
         targetTab: 'Bảng điều khiển'
       },
