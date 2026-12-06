@@ -3680,7 +3680,7 @@ const App = () => {
                     <Menu size={20} />
                   </button>
                 </div>
-                <section className="content-area" style={{ paddingBottom: '88px' }}>
+                <section className="content-area ths-mobile-subpage-area" style={{ paddingBottom: '88px' }}>
                   {renderContent()}
                 </section>
               </>

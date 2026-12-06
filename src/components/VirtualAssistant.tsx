@@ -60,7 +60,7 @@ export const VirtualAssistant: React.FC<VirtualAssistantProps> = ({
   temporaryResidentCount,
   partyMemberCount
 }) => {
-  const [isVisible, setIsVisible] = useState(true);
+  const [isVisible, setIsVisible] = useState(() => (typeof window !== 'undefined' ? window.innerWidth > 768 : true));
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const [isAutoHandsFree, setIsAutoHandsFree] = useState<boolean>(() => {
@@ -2223,6 +2223,7 @@ export const VirtualAssistant: React.FC<VirtualAssistantProps> = ({
   };
 
   if (!isVisible) {
+    const isMobile = typeof window !== 'undefined' && window.innerWidth <= 768;
     return (
       <div 
         onClick={() => { 
@@ -2235,19 +2236,19 @@ export const VirtualAssistant: React.FC<VirtualAssistantProps> = ({
         }}
         style={{
           position: 'fixed',
-          bottom: window.innerWidth <= 768 ? '78px' : '15px',
-          left: isSidebarOpen ? '280px' : (window.innerWidth <= 768 ? '12px' : '20px'),
-          zIndex: 9999,
+          bottom: isMobile ? '78px' : '15px',
+          left: isSidebarOpen ? '280px' : (isMobile ? '10px' : '20px'),
+          zIndex: 1180,
           cursor: 'pointer',
           transition: 'all 0.3s ease',
           display: 'flex',
           alignItems: 'center',
-          gap: '8px',
+          gap: isMobile ? '0px' : '8px',
           background: 'rgba(255, 255, 255, 0.95)',
           backdropFilter: 'blur(8px)',
-          padding: '6px 14px 6px 6px',
+          padding: isMobile ? '3px' : '6px 14px 6px 6px',
           borderRadius: '999px',
-          boxShadow: '0 8px 24px rgba(2, 132, 199, 0.3)',
+          boxShadow: '0 6px 18px rgba(2, 132, 199, 0.25)',
           border: '2px solid #38bdf8'
         }}
         title="Bấm để gọi Trợ lý Ảo"
@@ -2255,9 +2256,11 @@ export const VirtualAssistant: React.FC<VirtualAssistantProps> = ({
         <img 
           src={frames.wave} 
           alt="Trợ lý Ảo" 
-          style={{ width: '38px', height: '38px', borderRadius: '50%', objectFit: 'cover' }} 
+          style={{ width: isMobile ? '36px' : '38px', height: isMobile ? '36px' : '38px', borderRadius: '50%', objectFit: 'cover' }} 
         />
-        <span style={{ fontSize: '0.82rem', fontWeight: '700', color: '#0284c7' }}>Gọi Trợ lý Ảo</span>
+        {!isMobile && (
+          <span style={{ fontSize: '0.82rem', fontWeight: '700', color: '#0284c7' }}>Gọi Trợ lý Ảo</span>
+        )}
       </div>
     );
   }
@@ -2289,8 +2292,9 @@ export const VirtualAssistant: React.FC<VirtualAssistantProps> = ({
       style={{
         position: 'fixed',
         bottom: window.innerWidth <= 768 ? '74px' : '10px',
-        left: isSidebarOpen ? '280px' : '15px',
-        zIndex: 9999,
+        left: isSidebarOpen ? '280px' : (window.innerWidth <= 768 ? '10px' : '15px'),
+        maxWidth: window.innerWidth <= 768 ? 'calc(100vw - 20px)' : undefined,
+        zIndex: 1250,
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'flex-start',
