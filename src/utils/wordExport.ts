@@ -19,14 +19,27 @@ import {
  */
 export async function exportTextToWordDocx(rawContent: string, docTitle?: string): Promise<boolean> {
   try {
-    const title = docTitle || 'Van_ban_Kim_Tuyen';
+    const title = docTitle || 'Van_ban_hanh_chinh';
     const lines = rawContent.split('\n');
-    const paragraphs: Paragraph[] = [];
+    const children: (Paragraph | Table)[] = [];
+
+    // Helper tách **in đậm** trong dòng thành mảng TextRun chuẩn
+    const buildRuns = (text: string, baseBold = false, size = 26): TextRun[] => {
+      const parts = text.split(/(\*\*[^*]+\*\*)/g);
+      return parts
+        .filter(p => p !== '')
+        .map(part => {
+          if (part.startsWith('**') && part.endsWith('**')) {
+            return new TextRun({ text: part.slice(2, -2), font: 'Times New Roman', size, bold: true });
+          }
+          return new TextRun({ text: part, font: 'Times New Roman', size, bold: baseBold });
+        });
+    };
 
     // Header Quốc hiệu Tiêu ngữ nếu văn bản chưa có
     const hasQuocHieu = lines.some(l => l.toUpperCase().includes('CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM'));
     if (!hasQuocHieu) {
-      paragraphs.push(
+      children.push(
         new Paragraph({
           alignment: AlignmentType.CENTER,
           children: [
@@ -52,18 +65,81 @@ export async function exportTextToWordDocx(rawContent: string, docTitle?: string
       );
     }
 
-    // Xử lý từng dòng nội dung
-    for (const line of lines) {
-      const trimmed = line.trim();
+    const splitMdRow = (line: string): string[] => {
+      let t = line.trim();
+      if (t.startsWith('|')) t = t.slice(1);
+      if (t.endsWith('|')) t = t.slice(0, -1);
+      return t.split('|').map(c => c.replace(/\*\*/g, '').replace(/`/g, '').trim());
+    };
+
+    // Xử lý từng dòng nội dung (hỗ trợ cả bảng Markdown -> Word Table)
+    let i = 0;
+    while (i < lines.length) {
+      const trimmed = lines[i].trim();
       if (!trimmed) {
-        paragraphs.push(new Paragraph({ children: [new TextRun({ text: '' })], spacing: { after: 120 } }));
+        children.push(new Paragraph({ children: [new TextRun({ text: '' })], spacing: { after: 120 } }));
+        i++;
+        continue;
+      }
+
+      // Phát hiện bảng Markdown
+      if (
+        i + 1 < lines.length &&
+        trimmed.includes('|') &&
+        /^\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1].trim())
+      ) {
+        const headers = splitMdRow(trimmed);
+        const bodyRows: string[][] = [];
+        i += 2;
+        while (i < lines.length) {
+          const rLine = lines[i].trim();
+          if (!rLine || !rLine.includes('|')) break;
+          if (/^\|?[\s:-]+\|[\s|:-]*$/.test(rLine)) { i++; continue; }
+          const cells = splitMdRow(rLine);
+          while (cells.length < headers.length) cells.push('');
+          bodyRows.push(cells.slice(0, headers.length));
+          i++;
+        }
+
+        const thinBorder = { style: BorderStyle.SINGLE, size: 4, color: '94A3B8' };
+        const cellBorders = { top: thinBorder, bottom: thinBorder, left: thinBorder, right: thinBorder };
+
+        const tableRows: TableRow[] = [
+          new TableRow({
+            tableHeader: true,
+            children: headers.map(h => new TableCell({
+              borders: cellBorders,
+              shading: { fill: 'E2E8F0' },
+              children: [new Paragraph({
+                alignment: AlignmentType.CENTER,
+                spacing: { before: 60, after: 60 },
+                children: [new TextRun({ text: h, bold: true, font: 'Times New Roman', size: 22 })]
+              })]
+            }))
+          }),
+          ...bodyRows.map(row => new TableRow({
+            children: row.map(cellText => new TableCell({
+              borders: cellBorders,
+              children: [new Paragraph({
+                spacing: { before: 40, after: 40 },
+                children: [new TextRun({ text: cellText, font: 'Times New Roman', size: 22 })]
+              })]
+            }))
+          }))
+        ];
+
+        children.push(new Table({
+          width: { size: 100, type: WidthType.PERCENTAGE },
+          rows: tableRows
+        }));
+        children.push(new Paragraph({ children: [new TextRun({ text: '' })], spacing: { after: 100 } }));
         continue;
       }
 
       // Xử lý tiêu đề markdown
       if (trimmed.startsWith('# ') || trimmed.startsWith('## ') || trimmed.startsWith('### ')) {
-        const hText = trimmed.replace(/^#+\s*/, '');
-        paragraphs.push(
+        const hText = trimmed.replace(/^#+\s*/, '').replace(/\*\*/g, '');
+        children.push(
           new Paragraph({
             alignment: AlignmentType.CENTER,
             spacing: { before: 200, after: 160 },
@@ -77,41 +153,38 @@ export async function exportTextToWordDocx(rawContent: string, docTitle?: string
             ]
           })
         );
+        i++;
         continue;
       }
 
       // Gạch ngang phân cách
       if (trimmed === '---' || trimmed === '***') {
-        paragraphs.push(
+        children.push(
           new Paragraph({
             alignment: AlignmentType.CENTER,
             children: [new TextRun({ text: '------------------------', font: 'Times New Roman', color: '888888' })],
             spacing: { before: 120, after: 120 }
           })
         );
+        i++;
         continue;
       }
 
       // Dòng in đậm hoặc danh sách
       const isBullet = trimmed.startsWith('- ') || trimmed.startsWith('* ') || /^\d+\./.test(trimmed);
-      const isBold = trimmed.startsWith('**') && trimmed.endsWith('**');
-      const cleanText = isBold ? trimmed.slice(2, -2) : trimmed;
+      const isWholeBold = trimmed.startsWith('**') && trimmed.endsWith('**') && trimmed.indexOf('**', 2) === trimmed.length - 2;
+      const cleanText = isWholeBold ? trimmed.slice(2, -2) : trimmed;
+      const forceBold = isWholeBold || trimmed.toLowerCase().startsWith('kính gửi') || trimmed.toLowerCase().startsWith('căn cứ');
 
-      paragraphs.push(
+      children.push(
         new Paragraph({
-          alignment: isBold ? AlignmentType.CENTER : AlignmentType.JUSTIFIED,
+          alignment: isWholeBold ? AlignmentType.CENTER : AlignmentType.JUSTIFIED,
           indent: isBullet ? { left: convertInchesToTwip(0.3) } : undefined,
           spacing: { line: 360, after: 100 }, // Giãn dòng 1.5
-          children: [
-            new TextRun({
-              text: cleanText,
-              font: 'Times New Roman',
-              size: 26, // 13pt
-              bold: isBold || trimmed.toLowerCase().startsWith('kính gửi') || trimmed.toLowerCase().startsWith('căn cứ')
-            })
-          ]
+          children: buildRuns(cleanText, forceBold, 26)
         })
       );
+      i++;
     }
 
     // Chữ ký cuối trang nếu chưa có
@@ -120,7 +193,7 @@ export async function exportTextToWordDocx(rawContent: string, docTitle?: string
       const today = new Date();
       const dateStr = `Ngày ${today.getDate()} tháng ${today.getMonth() + 1} năm ${today.getFullYear()}`;
 
-      paragraphs.push(
+      children.push(
         new Paragraph({ children: [new TextRun({ text: '' })], spacing: { before: 240 } }),
         new Paragraph({
           alignment: AlignmentType.RIGHT,
@@ -157,7 +230,7 @@ export async function exportTextToWordDocx(rawContent: string, docTitle?: string
             }
           }
         },
-        children: paragraphs
+        children
       }]
     });
 
@@ -165,8 +238,18 @@ export async function exportTextToWordDocx(rawContent: string, docTitle?: string
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    const cleanFileName = title.replace(/[^a-zA-Z0-9_\u00C0-\u024F\u1EA0-\u1EF9]/g, '_');
-    a.download = `${cleanFileName}_${Date.now()}.docx`;
+    const today = new Date();
+    const dateSlug = `${String(today.getDate()).padStart(2, '0')}${String(today.getMonth() + 1).padStart(2, '0')}${today.getFullYear()}`;
+    const cleanFileName = title
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd')
+      .replace(/Đ/g, 'D')
+      .replace(/[^a-zA-Z0-9_-]/g, '_')
+      .replace(/_+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 60) || 'Van_ban_AI';
+    a.download = `${cleanFileName}_${dateSlug}.docx`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);

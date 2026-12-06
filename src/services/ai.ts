@@ -48,10 +48,13 @@ export function setGeminiApiKey(key: string): void {
 }
 
 const SUPPORTED_MODELS = [
-  "gemini-3.8-flash"
+  "gemini-2.5-flash",
+  "gemini-2.0-flash",
+  "gemini-2.0-flash-lite",
+  "gemini-1.5-flash"
 ];
 
-const GEMINI_TIMEOUT_MS = 15000;
+const GEMINI_TIMEOUT_MS = 20000;
 
 /**
  * Kiểm tra trực tiếp tính hợp lệ của mã Gemini API Key
@@ -61,47 +64,49 @@ export async function testGeminiApiKey(key: string): Promise<{ success: boolean;
   if (!cleanKey) {
     return { success: false, message: 'Vui lòng nhập mã Gemini API Key trước khi kiểm tra!' };
   }
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 15000);
-  try {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${encodeURIComponent(cleanKey)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contents: [{ parts: [{ text: '1+1=' }] }] }),
-        signal: controller.signal
+  let lastMsg = '';
+  for (const model of SUPPORTED_MODELS) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 15000);
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(cleanKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ contents: [{ parts: [{ text: '1+1=' }] }] }),
+          signal: controller.signal
+        }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        return { success: true, message: `✓ Kết nối Google Gemini (${model}) thành công! Trợ lý AI đã sẵn sàng hoạt động siêu tốc.` };
       }
-    );
-    const data = await res.json().catch(() => ({}));
-    if (res.ok) {
-      return { success: true, message: '✓ Kết nối Google Gemini thành công! Trợ lý AI đã sẵn sàng hoạt động siêu tốc.' };
+      const rawMsg = data?.error?.message || res.statusText;
+      if (res.status === 403 && rawMsg.toLowerCase().includes('leaked')) {
+        return {
+          success: false,
+          message: '⚠️ Mã API Key này đã bị Google khóa do bị lộ (Leaked). Vui lòng tạo mã mới tại aistudio.google.com/app/apikey!'
+        };
+      }
+      if ([400, 401, 403].includes(res.status)) {
+        return {
+          success: false,
+          message: `⚠️ Mã API Key không hợp lệ (${res.status}): ${rawMsg}`
+        };
+      }
+      lastMsg = `⚠️ Lỗi từ Google (${res.status}): ${rawMsg}`;
+    } catch (err: any) {
+      if (err?.name === 'AbortError') {
+        lastMsg = '⚠️ Quá 15 giây không có phản hồi từ máy chủ Google. Vui lòng kiểm tra lại mạng Internet.';
+      } else {
+        lastMsg = `⚠️ Lỗi kết nối: ${err?.message || err}`;
+      }
+    } finally {
+      clearTimeout(timeoutId);
     }
-    const rawMsg = data?.error?.message || res.statusText;
-    if (res.status === 403 && rawMsg.toLowerCase().includes('leaked')) {
-      return {
-        success: false,
-        message: '⚠️ Mã API Key này đã bị Google khóa do bị lộ (Leaked). Vui lòng tạo mã mới tại aistudio.google.com/app/apikey!'
-      };
-    }
-    if ([400, 401, 403].includes(res.status)) {
-      return {
-        success: false,
-        message: `⚠️ Mã API Key không hợp lệ (${res.status}): ${rawMsg}`
-      };
-    }
-    return {
-      success: false,
-      message: `⚠️ Lỗi từ Google (${res.status}): ${rawMsg}`
-    };
-  } catch (err: any) {
-    if (err?.name === 'AbortError') {
-      return { success: false, message: '⚠️ Quá 15 giây không có phản hồi từ máy chủ Google. Vui lòng kiểm tra lại mạng Internet.' };
-    }
-    return { success: false, message: `⚠️ Lỗi kết nối: ${err?.message || err}` };
-  } finally {
-    clearTimeout(timeoutId);
   }
+  return { success: false, message: lastMsg || '⚠️ Không thể kết nối Google Gemini.' };
 }
 
 /**
@@ -362,7 +367,7 @@ export async function askFreeCloudAI(prompt: string, systemInstruction?: string)
     const response = await fetch('/api/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ prompt: fullPrompt.slice(0, 2000) }),
+      body: JSON.stringify({ prompt: fullPrompt.slice(0, 5500) }),
       signal: controller.signal
     });
     clearTimeout(timeoutId);
@@ -381,12 +386,25 @@ export async function askFreeCloudAI(prompt: string, systemInstruction?: string)
     console.warn('[Proxy AI Error, falling back to direct]:', e?.message);
   }
 
-  // --- Cách 2: Fallback - gọi thẳng GET tới pollinations.ai ---
+  // --- Cách 2: Fallback - gọi thẳng POST hoặc GET tới pollinations.ai ---
   try {
     const controller2 = new AbortController();
     const timeoutId2 = setTimeout(() => controller2.abort(), 25000);
-    const url = 'https://text.pollinations.ai/' + encodeURIComponent(fullPrompt.slice(0, 2000));
-    const response2 = await fetch(url, { signal: controller2.signal });
+    let response2: Response;
+    if (fullPrompt.length > 1400) {
+      response2 = await fetch('https://text.pollinations.ai/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          messages: [{ role: 'user', content: fullPrompt.slice(0, 5500) }],
+          model: 'openai'
+        }),
+        signal: controller2.signal
+      });
+    } else {
+      const url = 'https://text.pollinations.ai/' + encodeURIComponent(fullPrompt);
+      response2 = await fetch(url, { signal: controller2.signal });
+    }
     clearTimeout(timeoutId2);
 
     if (response2.ok) {
@@ -428,6 +446,85 @@ export async function askGemini(prompt: string): Promise<string> {
   // Nếu cả Gemini và Cloud AI đều chậm/không có kết nối, tự động chuyển sang trợ lý nội bộ thông minh
   // Tuyệt đối KHÔNG báo lỗi hay bắt người dùng cài đặt API key, đáp ứng trực tiếp yêu cầu của người dùng
   return generateLocalAssistantFallback(prompt);
+}
+
+/**
+ * Trợ lý chat thông minh toàn năng cho cả Khung chat nổi và trang Trợ lý AI:
+ * - Hỏi bất kỳ kiến thức gì (đời sống, pháp luật, khoa học, công việc TDP...) -> trả lời tự nhiên, chính xác, nhớ mạch hội thoại.
+ * - Yêu cầu soạn văn bản, báo cáo, biên bản, thông báo, giấy mời, tờ trình, kế hoạch... -> viết hoàn chỉnh chuẩn hành chính để xuất Word (.docx).
+ * - Yêu cầu lập bảng biểu, danh sách, bảng tổng hợp, dự toán, thu chi, lịch trực, file Excel... -> trình bày bảng Markdown rõ ràng để xuất Excel (.xlsx).
+ */
+export async function askSmartChatAI(
+  userQuery: string,
+  history: { role: 'user' | 'ai'; content: string }[] = [],
+  contextInfo?: {
+    tdpName?: string;
+    wardName?: string;
+    leaderName?: string;
+    liveStatsSummary?: string;
+  }
+): Promise<string> {
+  const tdpName = contextInfo?.tdpName || (typeof window !== 'undefined' ? localStorage.getItem('tdp_name') : '') || 'Quảng Giao';
+  const wardName = contextInfo?.wardName || (typeof window !== 'undefined' ? localStorage.getItem('ward_name') : '') || 'Phường Nam Sầm Sơn';
+  const leaderName = contextInfo?.leaderName || (typeof window !== 'undefined' ? localStorage.getItem('leader_name') : '') || 'Nguyễn Kim Tuyến';
+  const today = new Date();
+  const dateStr = `ngày ${today.getDate()} tháng ${today.getMonth() + 1} năm ${today.getFullYear()}`;
+
+  const qLower = userQuery.toLowerCase();
+  const isExcelLike = /\b(excel|exel|xlsx)\b|(lập bảng|tạo bảng|bảng tổng hợp|bảng kê|bảng thu chi|bảng phân công|bảng theo dõi|dự toán|lịch trực|danh sách)/i.test(qLower);
+  const isDocLike = /(soạn|viết|làm|tạo|lập)\s+(văn bản|báo cáo|thông báo|biên bản|giấy mời|thư mời|tờ trình|kế hoạch|nghị quyết|công văn|quyết định|thư ngỏ|đơn|bài phát biểu|diễn văn|bản kiểm điểm|cam kết)/i.test(qLower) ||
+    /\b(word|docx)\b/i.test(qLower);
+
+  const taskHint = isExcelLike
+    ? 'YÊU CẦU NÀY CẦN BẢNG BIỂU/EXCEL: Hãy trình bày rõ ràng dưới dạng bảng Markdown (dùng dấu | và dòng phân cách |---|---|), đầy đủ cột STT và các cột thông tin phù hợp với công việc để người dùng xuất trực tiếp ra file Excel (.xlsx).'
+    : isDocLike
+      ? `YÊU CẦU NÀY CẦN SOẠN VĂN BẢN/BÁO CÁO WORD: Hãy soạn thảo hoàn chỉnh, trang trọng đúng thể thức văn bản hành chính Việt Nam (có Quốc hiệu Tiêu ngữ, tên cơ quan TỔ DÂN PHỐ ${tdpName.toUpperCase()} - ${wardName.toUpperCase()}, tiêu đề, các mục rõ ràng, địa danh ${dateStr} và phần chữ ký cuối trang). Không thêm lời mở đầu hay giải thích thừa ngoài nội dung văn bản.`
+      : 'YÊU CẦU HỎI ĐÁP THÔNG THƯỜNG: Hãy trả lời trực tiếp, thông minh, đầy đủ, dễ hiểu bằng tiếng Việt về bất kỳ chủ đề nào người dùng hỏi (khoa học, đời sống, pháp luật, lịch sử, sức khỏe, kỹ thuật, công việc Tổ dân phố...). Không biến câu hỏi thường thành mẫu văn bản hành chính!';
+
+  const statsLine = contextInfo?.liveStatsSummary ? `\nSố liệu thực tế hiện tại của hệ thống: ${contextInfo.liveStatsSummary}` : '';
+
+  const systemBlock = `Bạn là Trợ lý AI thông minh đa năng của Hệ thống Quản lý Tổ dân phố ${tdpName} (${wardName}, Tổ trưởng: ${leaderName}). Hôm nay là ${dateStr}.${statsLine}
+Nguyên tắc làm việc:
+1. Người dùng hỏi bất cứ điều gì trên mọi lĩnh vực, hãy trả lời chính xác, rõ ràng, thân thiện bằng tiếng Việt.
+2. Khi người dùng yêu cầu viết văn bản, báo cáo, biên bản, thông báo, kế hoạch, giấy mời, tờ trình... hãy soạn hoàn chỉnh để xuất file Word (.docx).
+3. Khi người dùng yêu cầu lập bảng, danh sách, bảng kê, dự toán, tổng hợp số liệu hoặc xuất Excel... hãy xuất bảng Markdown chuẩn (| Cột 1 | Cột 2 |) để hệ thống xuất ngay file Excel (.xlsx).
+${taskHint}`;
+
+  const recentHistory = history.slice(-6).map(m => {
+    const speaker = m.role === 'user' ? 'Người dùng' : 'Trợ lý AI';
+    const snippet = m.content.length > 450 ? m.content.slice(0, 450) + '...' : m.content;
+    return `${speaker}: ${snippet}`;
+  }).join('\n');
+
+  const fullPrompt = recentHistory
+    ? `${systemBlock}\n\nNgữ cảnh trò chuyện gần đây:\n${recentHistory}\n\nYêu cầu mới của người dùng: ${userQuery}`
+    : `${systemBlock}\n\nYêu cầu của người dùng: ${userQuery}`;
+
+  const primaryKey = getGeminiApiKey();
+  if (primaryKey && primaryKey !== DEFAULT_GEMINI_KEY) {
+    const { text } = await callGeminiREST(primaryKey, fullPrompt);
+    if (text) return text;
+  }
+
+  const freeText = await askFreeCloudAI(fullPrompt);
+  if (freeText && freeText.trim()) return freeText.trim();
+
+  // Fallback thông minh khi mất mạng hoàn toàn
+  if (isExcelLike) {
+    return `## BẢNG TỔNG HỢP: ${userQuery.toUpperCase()}
+
+| STT | Hạng mục / Nội dung | Đơn vị / Phụ trách | Thời gian / Số lượng | Ghi chú |
+| --- | --- | --- | --- | --- |
+| 1 | Triển khai nội dung công việc đợt 1 | Ban điều hành TDP ${tdpName} | ${dateStr} | Đang thực hiện |
+| 2 | Tổng hợp danh sách và rà soát số liệu | Tổ tự quản / Chi hội | Trong tuần | Đầy đủ |
+| 3 | Báo cáo kết quả thực hiện | Tổ trưởng ${leaderName} | Cuối kỳ | Hoàn thành |`;
+  }
+
+  if (isDocLike) {
+    return generateLocalAssistantFallback(userQuery);
+  }
+
+  return `Hiện tại đường truyền tới máy chủ AI đang tạm gián đoạn nên mình chưa thể tra cứu câu hỏi **"${userQuery}"** trực tuyến ngay lúc này.\n\nBạn có thể kiểm tra lại kết nối mạng (hoặc nhập Gemini API Key trong phần **Cài đặt ⚙️** để hỏi đáp siêu tốc mọi chủ đề), hoặc yêu cầu mình soạn ngay **văn bản, báo cáo, thông báo, biên bản, bảng biểu Excel** để xuất file nhé!`;
 }
 
 /**

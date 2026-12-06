@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Vercel Serverless API Route: /api/chat
  * Proxy AI request tu browser -> Vercel server -> pollinations.ai
  * Muc dich: Tranh van de mang Viet Nam cham ket noi toi server nuoc ngoai.
@@ -26,8 +26,22 @@ export default async function handler(req, res) {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 20000);
 
-    const url = 'https://text.pollinations.ai/' + encodeURIComponent(prompt.slice(0, 2000));
-    const response = await fetch(url, { signal: controller.signal });
+    const cleanPrompt = prompt.slice(0, 6000);
+    let response;
+    if (cleanPrompt.length > 1500) {
+      response = await fetch('https://text.pollinations.ai/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          messages: [{ role: 'user', content: cleanPrompt }],
+          model: 'openai'
+        }),
+        signal: controller.signal
+      });
+    } else {
+      const url = 'https://text.pollinations.ai/' + encodeURIComponent(cleanPrompt);
+      response = await fetch(url, { signal: controller.signal });
+    }
     clearTimeout(timeoutId);
 
     if (!response.ok) {

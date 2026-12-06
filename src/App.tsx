@@ -1,8 +1,9 @@
 import { useState, useEffect } from 'react';
 import { db, refreshSupabaseClient, supabase, getSqlPatchForMissingTables, partyDb, checkAndSeedUser } from './services/db';
 import { appCache } from './services/cache';
-import { askGemini, setGeminiApiKey, testGeminiApiKey, generateLocalAssistantFallback } from './services/ai';
+import { askSmartChatAI, setGeminiApiKey, testGeminiApiKey, generateLocalAssistantFallback } from './services/ai';
 import { exportTextToWordDocx } from './utils/wordExport';
+import { classifyAITask, exportTextToExcelXlsx, type AITaskExportType } from './utils/aiExport';
 import { APP_VERSION } from './config/version';
 import type { Session } from '@supabase/supabase-js';
 import Dashboard from './pages/Dashboard';
@@ -32,6 +33,7 @@ import WardDocuments from './pages/WardDocuments';
 import InvitationTemplates from './pages/InvitationTemplates';
 import HealthCare from './pages/HealthCare';
 import { VirtualAssistant } from './components/VirtualAssistant';
+import { MobileHomeLauncher, MobileBottomNav, PUBLIC_SERVICE_PORTAL_URL } from './components/MobileHomeLauncher';
 import { speakVietnamese, getTingChimeDataUrl } from './utils/tts';
 import { 
   Activity,
@@ -80,7 +82,10 @@ import {
   Mail,
   QrCode,
   Download,
-  Copy
+  Copy,
+  FileSpreadsheet,
+  Globe,
+  ChevronLeft
 } from 'lucide-react';
 import { POPULAR_VIETNAMESE_BANKS, type PaymentQrConfig } from './utils/vietQrHelper';
 import './App.css';
@@ -561,47 +566,83 @@ const App = () => {
   // Floating widgets state
   const [zaloOpen, setZaloOpen] = useState(false);
   const [aiChatOpen, setAiChatOpen] = useState(false);
-  const [miniChatMessages, setMiniChatMessages] = useState<{ role: 'user' | 'ai'; content: string }[]>([]);
+  const [miniChatMessages, setMiniChatMessages] = useState<{
+    role: 'user' | 'ai';
+    content: string;
+    taskType?: AITaskExportType;
+    suggestedTitle?: string;
+  }[]>([]);
   const [miniChatInput, setMiniChatInput] = useState('');
   const [miniChatLoading, setMiniChatLoading] = useState(false);
 
   const handleMiniChatSend = () => {
     const text = miniChatInput.trim();
     if (!text || miniChatLoading) return;
-    
+
+    const currentHistory = [...miniChatMessages];
+    const isHomeReadOnlyChat = userRole === 'demo' || userRole === 'trang_chu' || isGuestMode;
+
     // Thêm tin nhắn của người dùng
     setMiniChatMessages(prev => [...prev, { role: 'user', content: text }]);
     setMiniChatInput('');
     setMiniChatLoading(true);
 
     const lower = text.toLowerCase();
-
-    // 1. THỰC HIỆN: Yêu cầu xuất văn bản / tải file Word
-    if (lower.includes('xuất') && (lower.includes('word') || lower.includes('phai') || lower.includes('tệp') || lower.includes('tải') || lower.includes('file'))) {
+    const scrollToBottom = () => {
       setTimeout(() => {
-        // Tìm văn bản thảo luận gần nhất, nếu chưa có thì soạn thảo văn bản hoàn chỉnh
-        const lastAiMsg = [...miniChatMessages].reverse().find(m => m.role === 'ai' && m.content.length > 50 && !m.content.startsWith('⚠️'));
-        const contentToExport = lastAiMsg ? lastAiMsg.content : generateLocalAssistantFallback(text);
-        
-        // Tự động tải file Word về máy
-        exportTextToWordDocx(contentToExport, 'Van_ban_hanh_chinh');
-        
-        // HIỂN THỊ TOÀN BỘ NỘI DUNG VĂN BẢN TRÊN MÀN HÌNH ĐỂ NGƯỜI DÙNG XEM VÀ DUYỆT TRƯỚC
-        const previewMessage = `📄 **NỘI DUNG VĂN BẢN (XEM TRƯỚC):**\n\n${contentToExport}\n\n---\n✅ *Tệp Word (.docx) đã được tạo và tải xuống máy tính. Bạn cũng có thể bấm nút **Tải Word (.docx)** bên dưới để tải lại bất cứ lúc nào!*`;
+        const el = document.getElementById('ai-chat-messages');
+        if (el) el.scrollTop = el.scrollHeight;
+      }, 50);
+    };
 
-        setMiniChatMessages(prev => [
-          ...prev,
-          { 
-            role: 'ai', 
-            content: previewMessage
-          }
-        ]);
+    // 1. Lệnh xuất nhanh nội dung AI vừa trả lời trước đó (VD: "xuất word", "xuất excel", "tải file excel")
+    const isPureExportFollowUp =
+      /(xuất|tải|lưu)\s*(file|phai|tệp|bản)?\s*(word|docx|excel|exel|xlsx|ra word|ra excel|ra exel)/i.test(lower) &&
+      !/(viết|soạn|làm|tạo|lập)\s+(văn bản|báo cáo|thông báo|biên bản|giấy mời|tờ trình|kế hoạch|nghị quyết|bảng|danh sách|dự toán|lịch)/i.test(lower);
+
+    if (isPureExportFollowUp) {
+      setTimeout(async () => {
+        if (isHomeReadOnlyChat) {
+          setMiniChatMessages(prev => [
+            ...prev,
+            { role: 'ai', content: '🔒 Vai trò **Trang chủ** chỉ được hỏi đáp và xem nội dung, không được phép xuất file.' }
+          ]);
+          setMiniChatLoading(false);
+          scrollToBottom();
+          return;
+        }
+
+        const lastAiMsg = [...currentHistory].reverse().find(m => m.role === 'ai' && m.content.length > 30 && !m.content.startsWith('⚠️') && !m.content.startsWith('🔒'));
+        const contentToExport = lastAiMsg ? lastAiMsg.content : generateLocalAssistantFallback(text);
+        const titleToUse = lastAiMsg?.suggestedTitle || 'Tai_lieu_cong_viec';
+        const wantsExcel = /\b(excel|exel|xlsx)\b/i.test(lower);
+
+        if (wantsExcel) {
+          await exportTextToExcelXlsx(contentToExport, titleToUse, text);
+          setMiniChatMessages(prev => [
+            ...prev,
+            {
+              role: 'ai',
+              content: `📊 Đã xuất bảng dữ liệu **${titleToUse}** ra tệp **Excel (.xlsx)** thành công! Bạn cũng có thể bấm nút bên dưới để tải lại bất cứ lúc nào.`,
+              taskType: 'excel',
+              suggestedTitle: titleToUse
+            }
+          ]);
+        } else {
+          await exportTextToWordDocx(contentToExport, titleToUse);
+          setMiniChatMessages(prev => [
+            ...prev,
+            {
+              role: 'ai',
+              content: `📄 Đã xuất văn bản **${titleToUse}** ra tệp **Word (.docx)** thành công! Bạn cũng có thể bấm nút bên dưới để tải lại bất cứ lúc nào.`,
+              taskType: 'word',
+              suggestedTitle: titleToUse
+            }
+          ]);
+        }
         setMiniChatLoading(false);
-        setTimeout(() => {
-          const el = document.getElementById('ai-chat-messages');
-          if (el) el.scrollTop = el.scrollHeight;
-        }, 50);
-      }, 300);
+        scrollToBottom();
+      }, 250);
       return;
     }
 
@@ -632,41 +673,76 @@ const App = () => {
         if (m.keywords.some(k => lower.includes(k))) {
           setTimeout(() => {
             setActiveTab(m.tabId);
+            setMobileShowLauncher(false);
             setMiniChatMessages(prev => [
               ...prev,
-              { role: 'ai', content: `✅ Dạ vâng, em đã mở màn hình **${m.name}** cho anh Tuyến rồi ạ!` }
+              { role: 'ai', content: `✅ Đã mở màn hình **${m.name}** cho bạn!` }
             ]);
             setMiniChatLoading(false);
-            setTimeout(() => {
-              const el = document.getElementById('ai-chat-messages');
-              if (el) el.scrollTop = el.scrollHeight;
-            }, 50);
+            scrollToBottom();
           }, 200);
           return;
         }
       }
     }
 
-    // 3. Trò chuyện & Soạn thảo với AI: Tự động hoàn thành công việc, không bao giờ báo lỗi
+    // 3. Hỏi đáp mọi lĩnh vực HOẶC soạn văn bản / báo cáo / bảng biểu rồi xuất Word / Excel theo từng công việc
     setTimeout(async () => {
       try {
-        const reply = await askGemini(text);
-        setMiniChatMessages(prev => [...prev, { role: 'ai', content: reply || generateLocalAssistantFallback(text) }]);
+        const liveStatsSummary = `Tổng số hộ: ${householdCount}, Tổng nhân khẩu: ${residentCount}, Tạm trú/tạm vắng: ${temporaryResidentCount}, Đảng viên: ${partyMemberCount}.`;
+        const reply = await askSmartChatAI(text, currentHistory, {
+          tdpName,
+          wardName,
+          leaderName,
+          liveStatsSummary
+        });
+
+        const classified = classifyAITask(text, reply);
+        let finalContent = reply;
+
+        // Nếu người dùng yêu cầu viết XONG xuất luôn file Word hoặc Excel (và không ở chế độ Trang chủ)
+        if (classified.autoExportFormat && !isHomeReadOnlyChat) {
+          if (classified.autoExportFormat === 'excel') {
+            await exportTextToExcelXlsx(reply, classified.suggestedTitle, text);
+            finalContent += `\n\n---\n✅ Đã tự động xuất tệp Excel (.xlsx): ${classified.suggestedTitle}`;
+          } else {
+            await exportTextToWordDocx(reply, classified.suggestedTitle);
+            finalContent += `\n\n---\n✅ Đã tự động xuất tệp Word (.docx): ${classified.suggestedTitle}`;
+          }
+        }
+
+        setMiniChatMessages(prev => [
+          ...prev,
+          {
+            role: 'ai',
+            content: finalContent,
+            taskType: classified.taskType,
+            suggestedTitle: classified.suggestedTitle
+          }
+        ]);
       } catch (err) {
         console.warn('[AI MiniChat Fallback]', err);
         const fallback = generateLocalAssistantFallback(text);
-        setMiniChatMessages(prev => [...prev, { role: 'ai', content: fallback }]);
+        const classified = classifyAITask(text, fallback);
+        setMiniChatMessages(prev => [
+          ...prev,
+          {
+            role: 'ai',
+            content: fallback,
+            taskType: classified.taskType,
+            suggestedTitle: classified.suggestedTitle
+          }
+        ]);
       }
       setMiniChatLoading(false);
-      setTimeout(() => {
-        const el = document.getElementById('ai-chat-messages');
-        if (el) el.scrollTop = el.scrollHeight;
-      }, 50);
+      scrollToBottom();
     }, 50);
   };
 
 
   const [isSidebarOpen, setSidebarOpen] = useState(window.innerWidth > 768);
+  const [isMobileViewport, setIsMobileViewport] = useState(() => window.innerWidth <= 768);
+  const [mobileShowLauncher, setMobileShowLauncher] = useState(true);
   const [activeTab, setActiveTab] = useState(() => localStorage.getItem('active_tab') || 'Bảng điều khiển');
   const [userRole, setUserRole] = useState<string>(localStorage.getItem('current_role') || 'demo');
   const [tdpList, setTdpList] = useState<any[]>([]);
@@ -2131,6 +2207,7 @@ const App = () => {
       const customEvent = e as CustomEvent;
       if (customEvent.detail) {
         setActiveTab(customEvent.detail);
+        setMobileShowLauncher(false);
       }
     };
     window.addEventListener('change-tab', handleChangeTab);
@@ -2140,7 +2217,9 @@ const App = () => {
   // Lắng nghe thay đổi kích thước cửa sổ để tự động đóng/mở sidebar
   useEffect(() => {
     const handleResize = () => {
-      if (window.innerWidth > 768) {
+      const mobile = window.innerWidth <= 768;
+      setIsMobileViewport(mobile);
+      if (!mobile) {
         setSidebarOpen(true);
       } else {
         setSidebarOpen(false);
@@ -3026,12 +3105,13 @@ const App = () => {
     { id: 'ward-funds', icon: Wallet, label: 'Quỹ nộp phường', group: 'Tài chính' },
     { id: 'sponsors', icon: HeartHandshake, label: 'Người dân / Mạnh thường quân', group: 'Tài chính' },
     { id: 'treasurer', icon: Landmark, label: 'Thủ quỹ', group: 'Tài chính' },
+    { id: 'public-service', icon: Globe, label: 'Dịch vụ công', group: 'Tiện ích' },
     { id: 'complaints', icon: MessageSquare, label: 'Phản ánh kiến nghị', group: 'Tiện ích', badge: pendingCount, badgeColor: '#ef4444' },
     { id: 'ai-assistant', icon: BrainCircuit, label: 'Trợ lý AI', group: 'Tiện ích' },
     { id: 'settings', icon: Settings, label: 'Cài đặt', group: 'Tiện ích' },
   ].filter(item => {
     if (userRole === 'an_ninh') {
-      return item.id === 'security';
+      return item.id === 'security' || item.id === 'public-service';
     }
     if (userRole === 'demo' || userRole === 'trang_chu') {
       if (item.id === 'finance' || item.id === 'ward-funds' || item.id === 'treasurer' || item.id === 'sponsors') {
@@ -3447,10 +3527,15 @@ const App = () => {
                     label={item.label}
                     active={activeTab === item.id}
                     onClick={() => {
-                      if (item.id === 'settings') {
+                      if (item.id === 'public-service') {
+                        window.open(PUBLIC_SERVICE_PORTAL_URL, '_blank', 'noopener,noreferrer');
+                        if (window.innerWidth <= 768) setSidebarOpen(false);
+                      } else if (item.id === 'settings') {
                         handleOpenSettings();
+                        if (window.innerWidth <= 768) setSidebarOpen(false);
                       } else {
                         setActiveTab(item.id);
+                        setMobileShowLauncher(false);
                         if (window.innerWidth <= 768) setSidebarOpen(false);
                       }
                     }}
@@ -3536,6 +3621,124 @@ const App = () => {
 
       {/* Main Content */}
       <main className="main-content">
+        {isMobileViewport ? (
+          <>
+            {mobileShowLauncher ? (
+              <MobileHomeLauncher
+                tdpName={tdpName}
+                wardName={wardName}
+                logoUrl={logoUrl}
+                displayUserName={
+                  session?.user?.user_metadata?.full_name ||
+                  localStorage.getItem('user_full_name') ||
+                  leaderName ||
+                  'Người dân'
+                }
+                weatherTemp={weatherTemp}
+                currentDateTime={currentDateTime}
+                menuItems={menuItems}
+                notifList={notifList}
+                householdCount={householdCount}
+                residentCount={residentCount}
+                onSelectItem={(itemId) => {
+                  if (itemId === 'public-service') {
+                    window.open(PUBLIC_SERVICE_PORTAL_URL, '_blank', 'noopener,noreferrer');
+                  } else if (itemId === 'settings') {
+                    handleOpenSettings();
+                  } else {
+                    setActiveTab(itemId);
+                    setMobileShowLauncher(false);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }
+                }}
+              />
+            ) : (
+              <>
+                <div className="ths-subpage-topbar">
+                  <button
+                    type="button"
+                    className="ths-back-home-btn"
+                    onClick={() => {
+                      setMobileShowLauncher(true);
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                  >
+                    <ChevronLeft size={17} />
+                    <span>Trang chủ</span>
+                  </button>
+                  <div className="ths-subpage-title">
+                    {menuItems.find(i => i.id === activeTab)?.label || activeTab}
+                  </div>
+                  <button
+                    type="button"
+                    className="ths-subpage-menu-btn"
+                    onClick={() => setSidebarOpen(true)}
+                    title="Mở danh mục nhanh"
+                  >
+                    <Menu size={20} />
+                  </button>
+                </div>
+                <section className="content-area" style={{ paddingBottom: '88px' }}>
+                  {renderContent()}
+                </section>
+              </>
+            )}
+
+            <MobileBottomNav
+              isHomeLauncherActive={mobileShowLauncher}
+              userRole={userRole}
+              isPublicGuest={!!localStorage.getItem('is_public_guest')}
+              displayUserName={
+                session?.user?.user_metadata?.full_name ||
+                localStorage.getItem('user_full_name') ||
+                session?.user?.email?.split('@')[0] ||
+                leaderName ||
+                'Tài khoản'
+              }
+              roleDisplayLabel={
+                isGuestMode
+                  ? 'Xem công khai'
+                  : userRole === 'demo'
+                    ? '👁️ Trang Chủ'
+                    : userRole === 'admin'
+                      ? 'Quản trị hệ thống'
+                      : userRole === 'to_truong'
+                        ? 'Tổ trưởng TDP'
+                        : userRole === 'bi_thu'
+                          ? 'Bí thư Chi bộ'
+                          : userRole === 'mat_tran'
+                            ? 'Trưởng ban Mặt trận'
+                            : userRole === 'chi_hoi_phu_nu'
+                              ? 'Chi hội Phụ nữ'
+                              : userRole === 'ke_toan'
+                                ? 'Kế toán'
+                                : userRole === 'thu_quy'
+                                  ? 'Thủ quỹ'
+                                  : userRole === 'an_ninh'
+                                    ? 'Dân quân / An ninh'
+                                    : 'Cán bộ Chung'
+              }
+              notifList={notifList}
+              canOpenSettings={(userRole === 'to_truong' || userRole === 'admin') && !isGuestMode}
+              onGoHomeLauncher={() => {
+                setMobileShowLauncher(true);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              onChangeRole={(role) => handleRoleChange(role)}
+              onOpenAiChat={() => {
+                setZaloOpen(false);
+                setAiChatOpen(v => !v);
+              }}
+              onSelectNotifTab={(tabId) => {
+                setActiveTab(tabId);
+                setMobileShowLauncher(false);
+              }}
+              onOpenSettings={handleOpenSettings}
+              onLogout={handleLogout}
+            />
+          </>
+        ) : (
+        <>
         {/* Banner chạy chữ */}
         <div className="marquee-header">
           <div className="marquee-text">
@@ -3718,6 +3921,8 @@ const App = () => {
         <section className="content-area">
           {renderContent()}
         </section>
+        </>
+        )}
       </main>
 
       {/* Settings Modal */}
@@ -5969,8 +6174,8 @@ const App = () => {
           {/* Floating Button Group — Zalo trên / AI dưới */}
           <div style={{
             position: 'fixed',
-            bottom: '20px',
-            right: '20px',
+            bottom: isMobileViewport ? '82px' : '20px',
+            right: isMobileViewport ? '14px' : '20px',
             display: 'flex',
             flexDirection: 'column',
             gap: '10px',
@@ -6072,11 +6277,14 @@ const App = () => {
           {/* AI Chat Widget — hiển thị bên trái nút Bot */}
           {aiChatOpen && (
             <div style={{
-              position: 'fixed', bottom: '20px', right: '90px', zIndex: 1300,
+              position: 'fixed',
+              bottom: isMobileViewport ? '76px' : '20px',
+              right: isMobileViewport ? '12px' : '90px',
+              zIndex: 1300,
               background: '#fff', border: '2px solid #bfdbfe',
               borderRadius: '16px',
               boxShadow: '0 8px 32px rgba(37,99,235,0.14)',
-              width: '320px', height: '460px',
+              width: '390px', maxWidth: isMobileViewport ? 'calc(100vw - 24px)' : 'calc(100vw - 104px)', height: '520px', maxHeight: isMobileViewport ? 'calc(100vh - 100px)' : 'calc(100vh - 48px)',
               display: 'flex', flexDirection: 'column',
               animation: 'fadeIn 0.2s ease-out',
               overflow: 'hidden'
@@ -6093,9 +6301,18 @@ const App = () => {
                   <Bot size={18} color="#fff" />
                 </div>
                 <div style={{ flex: 1 }}>
-                  <div style={{ fontWeight: '700', fontSize: '0.9rem', color: '#1e40af' }}>Trợ lý AI</div>
-                  <div style={{ fontSize: '0.7rem', color: '#64748b' }}>Kim Tuyến</div>
+                  <div style={{ fontWeight: '700', fontSize: '0.9rem', color: '#1e40af' }}>Trợ lý AI đa năng</div>
+                  <div style={{ fontSize: '0.7rem', color: '#64748b' }}>Hỏi đáp mọi thứ • Xuất Word & Excel</div>
                 </div>
+                {miniChatMessages.length > 0 && (
+                  <button
+                    onClick={() => setMiniChatMessages([])}
+                    title="Xóa cuộc trò chuyện"
+                    style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b', padding: '2px 6px', fontSize: '0.72rem' }}
+                  >
+                    Làm mới
+                  </button>
+                )}
                 <button onClick={() => setAiChatOpen(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#94a3b8', padding: '2px' }}><X size={18} /></button>
               </div>
 
@@ -6106,22 +6323,28 @@ const App = () => {
               }}>
                 {miniChatMessages.length === 0 && (
                   <div style={{
-                    textAlign: 'center', padding: '24px 16px',
-                    color: '#94a3b8', fontSize: '0.82rem', lineHeight: '1.5'
+                    textAlign: 'center', padding: '20px 14px',
+                    color: '#64748b', fontSize: '0.82rem', lineHeight: '1.55'
                   }}>
-                    <Bot size={32} color="#bfdbfe" style={{ marginBottom: '8px' }} />
-                    <div>Xin chào! Tôi là Trợ lý AI hành chính.</div>
-                    <div>Hãy hỏi tôi về văn bản hành chính, báo cáo, biên bản...</div>
+                    <Bot size={32} color="#3b82f6" style={{ marginBottom: '8px' }} />
+                    <div style={{ fontWeight: 700, color: '#1e293b', marginBottom: '4px' }}>Xin chào! Tôi là Trợ lý AI đa năng.</div>
+                    <div>Bạn có thể hỏi bất kỳ điều gì (kiến thức, pháp luật, đời sống, công việc...) hoặc yêu cầu soạn <strong>văn bản, báo cáo, bảng biểu</strong> để xuất ngay ra file <strong>Word / Excel</strong>!</div>
                   </div>
                 )}
-                {miniChatMessages.map((msg, idx) => (
+                {miniChatMessages.map((msg, idx) => {
+                  const isHomeReadOnlyChat = userRole === 'demo' || userRole === 'trang_chu' || isGuestMode;
+                  const cleanExportText = msg.content.replace(/\n\n---\n✅ Đã tự động xuất tệp.*$/s, '').trim();
+                  const fileTitle = msg.suggestedTitle || 'Tai_lieu_AI';
+                  const showWordPrimary = msg.taskType === 'word' || msg.taskType === 'both';
+                  const showExcelPrimary = msg.taskType === 'excel' || msg.taskType === 'both';
+                  return (
                   <div key={idx} style={{
                     display: 'flex',
                     flexDirection: 'column',
                     alignItems: msg.role === 'user' ? 'flex-end' : 'flex-start'
                   }}>
                     <div style={{
-                      maxWidth: '85%',
+                      maxWidth: '90%',
                       background: msg.role === 'user' ? '#2563eb' : '#f1f5f9',
                       color: msg.role === 'user' ? '#fff' : '#1e293b',
                       borderRadius: msg.role === 'user' ? '12px 12px 2px 12px' : '12px 12px 12px 2px',
@@ -6133,30 +6356,54 @@ const App = () => {
                     }}>
                       {msg.content}
                     </div>
-                    {msg.role === 'ai' && msg.content && msg.content.length > 20 && !msg.content.startsWith('⚠️') && (
-                      <div style={{ display: 'flex', gap: '6px', marginTop: '4px', marginLeft: '2px' }}>
-                        <button
-                          onClick={() => exportTextToWordDocx(msg.content, 'Van_ban_hanh_chinh')}
-                          style={{
-                            background: '#eff6ff',
-                            border: '1px solid #bfdbfe',
-                            borderRadius: '6px',
-                            padding: '3px 8px',
-                            fontSize: '0.72rem',
-                            color: '#1d4ed8',
-                            cursor: 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '4px'
-                          }}
-                          title="Tải văn bản này ra tệp Word (.docx)"
-                        >
-                          <Download size={12} /> Tải Word (.docx)
-                        </button>
+                    {msg.role === 'ai' && msg.content && msg.content.length > 20 && !msg.content.startsWith('⚠️') && !msg.content.startsWith('🔒') && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '4px', marginLeft: '2px' }}>
+                        {!isHomeReadOnlyChat && (showWordPrimary || msg.taskType === 'excel' || msg.content.length > 100) && (
+                          <button
+                            onClick={() => exportTextToWordDocx(cleanExportText, fileTitle)}
+                            style={{
+                              background: showWordPrimary ? '#2563eb' : '#eff6ff',
+                              border: '1px solid #bfdbfe',
+                              borderRadius: '6px',
+                              padding: '3px 8px',
+                              fontSize: '0.72rem',
+                              fontWeight: showWordPrimary ? 600 : 500,
+                              color: showWordPrimary ? '#fff' : '#1d4ed8',
+                              cursor: 'pointer',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '4px'
+                            }}
+                            title={`Xuất ra tệp Word (.docx): ${fileTitle}`}
+                          >
+                            <Download size={12} /> Xuất Word
+                          </button>
+                        )}
+                        {!isHomeReadOnlyChat && (showExcelPrimary || msg.taskType === 'word' || msg.content.length > 100) && (
+                          <button
+                            onClick={() => exportTextToExcelXlsx(cleanExportText, fileTitle)}
+                            style={{
+                              background: showExcelPrimary ? '#16a34a' : '#f0fdf4',
+                              border: '1px solid #bbf7d0',
+                              borderRadius: '6px',
+                              padding: '3px 8px',
+                              fontSize: '0.72rem',
+                              fontWeight: showExcelPrimary ? 600 : 500,
+                              color: showExcelPrimary ? '#fff' : '#15803d',
+                              cursor: 'pointer',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '4px'
+                            }}
+                            title={`Xuất ra tệp Excel (.xlsx): ${fileTitle}`}
+                          >
+                            <FileSpreadsheet size={12} /> Xuất Excel
+                          </button>
+                        )}
                         <button
                           onClick={() => {
-                            navigator.clipboard.writeText(msg.content);
-                            alert('Đã sao chép nội dung văn bản vào bộ nhớ tạm!');
+                            navigator.clipboard.writeText(cleanExportText);
+                            window.dispatchEvent(new CustomEvent('show-toast', { detail: { message: 'Đã sao chép nội dung!', type: 'success' } }));
                           }}
                           style={{
                             background: '#f8fafc',
@@ -6170,14 +6417,15 @@ const App = () => {
                             alignItems: 'center',
                             gap: '4px'
                           }}
-                          title="Sao chép toàn bộ văn bản"
+                          title="Sao chép toàn bộ nội dung"
                         >
                           <Copy size={12} /> Sao chép
                         </button>
                       </div>
                     )}
                   </div>
-                ))}
+                  );
+                })}
                 {miniChatLoading && (
                   <div style={{ display: 'flex', justifyContent: 'flex-start' }}>
                     <div style={{
@@ -6242,6 +6490,7 @@ const App = () => {
                 handleOpenSettings();
               } else {
                 setActiveTab(targetTab);
+                setMobileShowLauncher(false);
                 localStorage.setItem('active_tab', targetTab);
               }
               window.scrollTo({ top: 0, behavior: 'smooth' });

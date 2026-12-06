@@ -53,6 +53,9 @@ import {
   EyeOff
 } from 'lucide-react';
 import { db, partyDb } from '../services/db';
+import { askSmartChatAI } from '../services/ai';
+import { exportTextToWordDocx } from '../utils/wordExport';
+import { classifyAITask, exportTextToExcelXlsx, toSafeFileName, type AITaskExportType } from '../utils/aiExport';
 import { showToast } from '../utils/toast';
 
 const getAge = (dobString: string): number => {
@@ -974,6 +977,10 @@ const AIAssistant = () => {
   const [prompt, setPrompt] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
   const [result, setResult] = useState<string | null>(null);
+  const [resultTaskType, setResultTaskType] = useState<AITaskExportType>('word');
+  const [resultSuggestedTitle, setResultSuggestedTitle] = useState<string>('Van_ban_TDP');
+  const [isFreeAiResult, setIsFreeAiResult] = useState(false);
+  const [aiHistory, setAiHistory] = useState<{ role: 'user' | 'ai'; content: string }[]>([]);
   const [isCopied, setIsCopied] = useState(false);
   // Lưu ảnh chữ ký của văn bản đang hiển thị: { toTruong, biThu, matTran, thuKy }
   const [docSigUrls, setDocSigUrls] = useState<{
@@ -1196,21 +1203,6 @@ const AIAssistant = () => {
     let docText = '';
     let docType: 'party' | 'front' | 'admin' = 'admin';
 
-    if (matchedTemplate) {
-      docText = matchedTemplate.contentTemplate;
-      docType = matchedTemplate.docType;
-    } else {
-      // Mẫu thông báo chung mặc định
-      docText = `Kính gửi: Toàn thể nhân dân {tdpDisplay}.
-
-Ban điều hành Tổ dân phố xin thông báo nội dung sau:
-
-{noiDungTuDo}
-
-Yêu cầu bà con nhân dân lưu ý và phối hợp thực hiện nghiêm túc nội dung trên.`;
-      docType = query.includes('chi bộ') || query.includes('đảng') ? 'party' : (query.includes('mặt trận') || query.includes('đại đoàn kết') ? 'front' : 'admin');
-    }
-
     const totalIncome = records.filter(r => r.type === 'income').reduce((sum, r) => sum + r.amount, 0);
     const totalExpense = records.filter(r => r.type === 'expense').reduce((sum, r) => sum + r.amount, 0);
     const balance = totalIncome - totalExpense;
@@ -1218,6 +1210,48 @@ Yêu cầu bà con nhân dân lưu ý và phối hợp thực hiện nghiêm tú
     const formatCurrency = (amt: number) => {
       return new Intl.NumberFormat('vi-VN').format(amt) + ' đồng';
     };
+
+    const sigUrlsObj = {
+      toTruong: toTruongSigUrl,
+      biThu: biThuSigUrl,
+      matTran: matTranSigUrl,
+      thuKy: thuKySigUrl,
+    };
+
+    if (matchedTemplate) {
+      docText = matchedTemplate.contentTemplate;
+      docType = matchedTemplate.docType;
+    } else {
+      // Yêu cầu tự do: Hỏi đáp mọi lĩnh vực HOẶC soạn văn bản, báo cáo, lập bảng Excel bằng AI thông minh
+      const activeHouseholdsCount = households.filter(h => h.status !== 'moved_out').length;
+      const activeResidentsCount = residents.filter(r => r.status !== 'deceased' && r.status !== 'moved_out' && (r.relationship_with_head || '').trim().toLowerCase() !== 'thành viên chuyển đi').length;
+      const poorCount = households.filter(h => h.policy_type === 'poor').length;
+      const nearPoorCount = households.filter(h => h.policy_type === 'near_poor').length;
+      const policyCount = households.filter(h => h.policy_type === 'policy_family').length;
+      const liveStatsSummary = `Tổ dân phố ${tdpName} (${wardDisplay}): ${activeHouseholdsCount} hộ dân, ${activeResidentsCount} nhân khẩu, ${partyMembers.length} đảng viên, ${poorCount} hộ nghèo, ${nearPoorCount} hộ cận nghèo, ${policyCount} hộ chính sách, ${complaints.length} phản ánh, tổng thu ${formatCurrency(totalIncome)}, tổng chi ${formatCurrency(totalExpense)}, tồn quỹ ${formatCurrency(balance)}.`;
+
+      const aiReply = await askSmartChatAI(userPrompt, aiHistory, {
+        tdpName,
+        wardName: wardDisplay,
+        leaderName: toTruongName,
+        liveStatsSummary
+      });
+
+      const classified = classifyAITask(userPrompt, aiReply);
+      docType = query.includes('chi bộ') || query.includes('đảng')
+        ? 'party'
+        : (query.includes('mặt trận') || query.includes('đại đoàn kết') ? 'front' : 'admin');
+
+      return {
+        text: aiReply,
+        docType,
+        sigUrls: sigUrlsObj,
+        isFreeAi: true,
+        taskType: classified.taskType,
+        suggestedTitle: classified.suggestedTitle,
+        autoExportFormat: classified.autoExportFormat
+      };
+    }
 
     const fmtDate = (dStr: string) => {
       if (!dStr) return '—';
@@ -1456,12 +1490,11 @@ ${strippedContent}
     return {
       text: finalDocument,
       docType,
-      sigUrls: {
-        toTruong: toTruongSigUrl,
-        biThu: biThuSigUrl,
-        matTran: matTranSigUrl,
-        thuKy: thuKySigUrl,
-      }
+      sigUrls: sigUrlsObj,
+      isFreeAi: false,
+      taskType: 'word' as AITaskExportType,
+      suggestedTitle: matchedTemplate ? matchedTemplate.title : title.split('\n')[0],
+      autoExportFormat: null as 'word' | 'excel' | null
     };
   };
 
@@ -1728,11 +1761,34 @@ ${strippedContent}
     setIsCopied(false);
     setResult(null);
     setTimeout(async () => {
-      const generated = await generateDocument(pText, templateId);
-      setIsGenerating(false);
-      setDocSigUrls({ ...generated.sigUrls, docType: generated.docType });
-      typeText(generated.text);
-    }, 1200);
+      try {
+        const generated = await generateDocument(pText, templateId);
+        setIsGenerating(false);
+        setDocSigUrls({ ...generated.sigUrls, docType: generated.docType });
+        setIsFreeAiResult(!!generated.isFreeAi);
+        setResultTaskType(generated.taskType || 'word');
+        setResultSuggestedTitle(generated.suggestedTitle || 'Tai_lieu_AI');
+        if (generated.isFreeAi) {
+          setAiHistory(prev => [...prev.slice(-8), { role: 'user', content: pText }, { role: 'ai', content: generated.text }]);
+        }
+        typeText(generated.text);
+
+        const isHomeReadOnly = currentRole === 'demo' || currentRole === 'trang_chu' || localStorage.getItem('guest_mode') === 'true';
+        if (generated.autoExportFormat && !isHomeReadOnly) {
+          if (generated.autoExportFormat === 'excel') {
+            await exportTextToExcelXlsx(generated.text, generated.suggestedTitle, pText);
+            showToast(`Đã tự động xuất tệp Excel (.xlsx): ${generated.suggestedTitle}`, 'success');
+          } else {
+            await exportTextToWordDocx(generated.text, generated.suggestedTitle);
+            showToast(`Đã tự động xuất tệp Word (.docx): ${generated.suggestedTitle}`, 'success');
+          }
+        }
+      } catch (err) {
+        console.error('[AIAssistant generate error]:', err);
+        setIsGenerating(false);
+        showToast('Có lỗi khi xử lý yêu cầu AI. Vui lòng thử lại!', 'danger');
+      }
+    }, 300);
   };
 
   const triggerQuickPrompt = (q: string) => {
@@ -1748,10 +1804,37 @@ ${strippedContent}
     setTimeout(() => setIsCopied(false), 2000);
   };
 
+  const handleDownloadExcel = async () => {
+    if (!result) return;
+    const isHomeReadOnly = currentRole === 'demo' || currentRole === 'trang_chu' || localStorage.getItem('guest_mode') === 'true';
+    if (isHomeReadOnly) {
+      showToast('Vai trò Trang chủ không được phép xuất file!', 'warning');
+      return;
+    }
+    showToast('Đang tạo tệp Excel (.xlsx), vui lòng đợi...', 'info');
+    const ok = await exportTextToExcelXlsx(result, resultSuggestedTitle, prompt);
+    if (ok) {
+      showToast('Tải xuống file Excel (.xlsx) thành công!', 'success');
+    } else {
+      showToast('Không thể xuất file Excel. Vui lòng thử lại!', 'danger');
+    }
+  };
+
   const handleDownload = async () => {
     if (!result) return;
+    const isHomeReadOnly = currentRole === 'demo' || currentRole === 'trang_chu' || localStorage.getItem('guest_mode') === 'true';
+    if (isHomeReadOnly) {
+      showToast('Vai trò Trang chủ không được phép xuất file!', 'warning');
+      return;
+    }
 
     showToast('Đang tạo file Word, vui lòng đợi...', 'success');
+
+    if (isFreeAiResult) {
+      const ok = await exportTextToWordDocx(result, resultSuggestedTitle);
+      if (ok) showToast('Tải xuống file Word (.docx) thành công!', 'success');
+      return;
+    }
 
     const isPartyDoc = result.includes('ĐẢNG CỘNG SẢN VIỆT NAM') || result.startsWith('ĐẢNG');
     const isFrontDoc = result.includes('MTTQ') || result.includes('MẶT TRẬN');
@@ -1928,7 +2011,10 @@ ${strippedContent}
     const url = URL.createObjectURL(buffer);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `van_ban_${Date.now()}.docx`;
+    const safeDocName = toSafeFileName(resultSuggestedTitle, 'van_ban');
+    const today = new Date();
+    const dateSlug = `${String(today.getDate()).padStart(2, '0')}${String(today.getMonth() + 1).padStart(2, '0')}${today.getFullYear()}`;
+    link.download = `${safeDocName}_${dateSlug}.docx`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -2904,9 +2990,15 @@ ${strippedContent}
 
           <div className="chat-box">
             <textarea 
-              placeholder="Nhập yêu cầu của bạn bằng tiếng Việt... (Ví dụ: Hãy soạn một thông báo kêu gọi bà con ngõ 45 dọn vệ sinh chung vào sáng thứ 7)"
+              placeholder="Hỏi bất kỳ điều gì (kiến thức, pháp luật, đời sống...) hoặc yêu cầu soạn văn bản, báo cáo, lập bảng Excel... (VD: Lập bảng dự toán kinh phí Trung thu xuất Excel)"
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                  e.preventDefault();
+                  handleGenerate();
+                }
+              }}
             />
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', padding: '12px 0 4px', borderTop: '1px solid #f1f5f9' }}>
               <span style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: 'bold', display: 'flex', alignItems: 'center', width: '100%', marginBottom: '2px' }}>
@@ -2945,7 +3037,7 @@ ${strippedContent}
                 style={{width: '100%', justifyContent: 'center'}}
               >
                 {isGenerating ? <RefreshCw className="spin" size={18} /> : <Send size={18} />}
-                {isGenerating ? 'Trợ lý AI đang soạn thảo...' : 'Soạn thảo văn bản ngay'}
+                {isGenerating ? 'Trợ lý AI đang xử lý...' : 'Gửi câu hỏi / Soạn thảo ngay'}
               </button>
             </div>
           </div>
@@ -2962,7 +3054,13 @@ ${strippedContent}
           ) : result ? (
             <div className="result-card">
               <div className="result-header">
-                <h3>Văn bản hành chính đề xuất</h3>
+                <h3>
+                  {resultTaskType === 'qa'
+                    ? 'Trả lời từ Trợ lý AI'
+                    : resultTaskType === 'excel'
+                      ? 'Bảng biểu / Báo cáo đề xuất (Excel)'
+                      : 'Văn bản hành chính đề xuất'}
+                </h3>
                 <div className="result-btns">
                   <button className="icon-btn-sm" onClick={handleCopy} title="Sao chép">
                     {isCopied ? <ClipboardCheck size={18} style={{color: 'var(--success)'}} /> : <Copy size={18} />}
@@ -2970,13 +3068,16 @@ ${strippedContent}
                   <button className="icon-btn-sm" onClick={handleOpenWordEditor} title="Biên tập trực quan A4 (Soạn thảo)">
                     <FileText size={18} />
                   </button>
-                  {!(currentRole === 'demo' || currentRole === 'trang_chu') && (
+                  {!(currentRole === 'demo' || currentRole === 'trang_chu' || localStorage.getItem('guest_mode') === 'true') && (
                     <>
                       <button className="icon-btn-sm" onClick={handlePrint} title="In văn bản (A4)">
                         <Printer size={18} />
                       </button>
-                      <button className="icon-btn-sm" onClick={handleDownload} title="Tải xuống tệp Word (.docx)">
+                      <button className="icon-btn-sm" onClick={handleDownload} title="Xuất tệp Word (.docx)">
                         <Download size={18} />
+                      </button>
+                      <button className="icon-btn-sm" onClick={handleDownloadExcel} title="Xuất tệp Excel (.xlsx)" style={{ color: '#15803d' }}>
+                        <FileSpreadsheet size={18} />
                       </button>
                     </>
                   )}
@@ -2991,8 +3092,44 @@ ${strippedContent}
                 value={result} 
                 onChange={(e) => setResult(e.target.value)}
               />
-              {!(currentRole === 'demo' || currentRole === 'trang_chu') && (
-                <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '16px' }}>
+              {!(currentRole === 'demo' || currentRole === 'trang_chu' || localStorage.getItem('guest_mode') === 'true') && (
+                <div style={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: '10px', marginTop: '16px' }}>
+                  <button
+                    className="btn btn-secondary"
+                    onClick={handleDownload}
+                    style={{
+                      borderRadius: '24px',
+                      padding: '10px 18px',
+                      fontSize: '0.9rem',
+                      background: resultTaskType === 'word' || resultTaskType === 'both' ? '#eff6ff' : '#f8fafc',
+                      color: '#1d4ed8',
+                      border: '1.5px solid #bfdbfe',
+                      fontWeight: 700,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '7px'
+                    }}
+                  >
+                    <Download size={17} /> Xuất Word (.docx)
+                  </button>
+                  <button
+                    className="btn btn-secondary"
+                    onClick={handleDownloadExcel}
+                    style={{
+                      borderRadius: '24px',
+                      padding: '10px 18px',
+                      fontSize: '0.9rem',
+                      background: resultTaskType === 'excel' || resultTaskType === 'both' ? '#dcfce7' : '#f0fdf4',
+                      color: '#15803d',
+                      border: '1.5px solid #86efac',
+                      fontWeight: 700,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '7px'
+                    }}
+                  >
+                    <FileSpreadsheet size={17} /> Xuất Excel (.xlsx)
+                  </button>
                   <button
                     className="btn btn-primary"
                     onClick={handlePrint}

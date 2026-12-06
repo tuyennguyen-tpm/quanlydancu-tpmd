@@ -2235,8 +2235,8 @@ export const VirtualAssistant: React.FC<VirtualAssistantProps> = ({
         }}
         style={{
           position: 'fixed',
-          bottom: '15px',
-          left: isSidebarOpen ? '280px' : '20px',
+          bottom: window.innerWidth <= 768 ? '78px' : '15px',
+          left: isSidebarOpen ? '280px' : (window.innerWidth <= 768 ? '12px' : '20px'),
           zIndex: 9999,
           cursor: 'pointer',
           transition: 'all 0.3s ease',
@@ -2288,7 +2288,7 @@ export const VirtualAssistant: React.FC<VirtualAssistantProps> = ({
     <div 
       style={{
         position: 'fixed',
-        bottom: '10px',
+        bottom: window.innerWidth <= 768 ? '74px' : '10px',
         left: isSidebarOpen ? '280px' : '15px',
         zIndex: 9999,
         display: 'flex',
