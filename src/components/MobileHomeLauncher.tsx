@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import './MobileHomeLauncher.css';
 
-export const PUBLIC_SERVICE_PORTAL_URL = 'https://www.dichvucong.gov.vn';
+export const PUBLIC_SERVICE_PORTAL_URL = 'https://dichvucong.gov.vn/?fbclid=IwAR0vgIlv0nSEK_cMKpLW9eHJ2QLyNSsr1ZvqpIHnqdknHr4N5JTrS5YQp_Y';
 
 export interface MobileMenuItem {
   id: string;
