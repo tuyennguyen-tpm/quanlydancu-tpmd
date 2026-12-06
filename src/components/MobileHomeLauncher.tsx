@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import './MobileHomeLauncher.css';
 
-export const PUBLIC_SERVICE_PORTAL_URL = 'https://vpcp.dichvucong.gov.vn/p/home/dvc-trang-chu.html';
+export const PUBLIC_SERVICE_PORTAL_URL = 'https://www.dichvucong.gov.vn';
 
 export interface MobileMenuItem {
   id: string;
