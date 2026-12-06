@@ -262,6 +262,81 @@ p { font-size: 1.1rem; line-height: 1.6; } /* Larger font for readability */
   }
 }
 
+@media (max-width: 768px) {
+  .dash-content {
+    padding: 0 !important;
+  }
+
+  .dash-greeting-banner {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    padding: 14px 16px !important;
+    gap: 10px !important;
+    border-radius: 14px !important;
+  }
+
+  .dash-greeting-title {
+    font-size: 19px !important;
+    margin-bottom: 4px !important;
+  }
+
+  .dash-greeting-sub,
+  .dash-greeting-wish {
+    font-size: 12.5px !important;
+  }
+
+  .dash-greeting-clock {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+    text-align: left !important;
+    padding-top: 10px !important;
+    border-top: 1px dashed rgba(37, 99, 235, 0.25) !important;
+  }
+
+  .dash-greeting-time {
+    font-size: 20px !important;
+  }
+
+  .dash-greeting-date {
+    font-size: 12px !important;
+    margin-top: 0 !important;
+  }
+
+  .dash-actions-bar {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 8px !important;
+  }
+
+  .dash-actions-btns {
+    width: 100% !important;
+    display: flex !important;
+    gap: 8px !important;
+  }
+
+  .dash-actions-btns button {
+    flex: 1 !important;
+    padding: 9px 10px !important;
+    font-size: 0.78rem !important;
+  }
+
+  .dash-grid-3 {
+    grid-template-columns: 1fr !important;
+  }
+
+  .quick-grid {
+    grid-template-columns: repeat(2, 1fr) !important;
+  }
+
+  .donut-area {
+    flex-wrap: wrap !important;
+    justify-content: center !important;
+  }
+}
+
 /* Cards */
 .card-gov {
   background: var(--white);

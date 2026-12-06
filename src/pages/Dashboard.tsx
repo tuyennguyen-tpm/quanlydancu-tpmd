@@ -750,10 +750,10 @@ const Dashboard = () => {
   const recentMonths = getRecent6Months();
 
   return (
-    <div className="content" style={{ padding: '20px 24px', overflowY: 'auto', flex: 1, animation: 'fadeIn 0.5s ease-out' }}>
+    <div className="content dash-content" style={{ padding: '20px 24px', overflowY: 'auto', flex: 1, animation: 'fadeIn 0.5s ease-out' }}>
       
       {/* Greeting Banner */}
-      <div style={{
+      <div className="dash-greeting-banner" style={{
         background: 'linear-gradient(135deg, #eff6ff, #f0fdf4)',
         border: '1.5px solid #bfdbfe',
         borderRadius: '16px',
@@ -761,45 +761,46 @@ const Dashboard = () => {
         display: 'flex',
         justifyContent: 'space-between',
         alignItems: 'center',
+        gap: '16px',
         marginBottom: '16px',
         boxShadow: '0 4px 6px -1px rgba(0,0,0,0.02)'
       }}>
-        <div style={{ textAlign: 'left' }}>
-          <h2 style={{ fontSize: '24px', fontWeight: '800', color: '#0284c7', margin: '0 0 6px 0', display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <div className="dash-greeting-left" style={{ textAlign: 'left', flex: 1, minWidth: 0 }}>
+          <h2 className="dash-greeting-title" style={{ fontSize: '24px', fontWeight: '800', color: '#0284c7', margin: '0 0 6px 0', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
             {greeting} {emoji}
           </h2>
-          <p style={{ fontSize: '13px', fontWeight: '500', color: '#64748b', margin: '0 0 6px 0' }}>
+          <p className="dash-greeting-sub" style={{ fontSize: '13px', fontWeight: '500', color: '#64748b', margin: '0 0 6px 0', lineHeight: '1.45' }}>
             Hệ thống quản lý thông tin dân cư Tổ dân phố <span style={{ color: '#2563eb', fontWeight: '700' }}>{tdpName}</span>
           </p>
-          <p style={{ fontSize: '12.5px', color: '#16a34a', fontWeight: '700', margin: 0 }}>
+          <p className="dash-greeting-wish" style={{ fontSize: '12.5px', color: '#16a34a', fontWeight: '700', margin: 0, lineHeight: '1.45' }}>
             {wish}
           </p>
         </div>
-        <div style={{ textAlign: 'right' }}>
-          <div style={{ fontSize: '32px', fontWeight: '800', color: '#1d4ed8', fontFamily: 'monospace', letterSpacing: '0.5px' }}>
+        <div className="dash-greeting-clock" style={{ textAlign: 'right', flexShrink: 0 }}>
+          <div className="dash-greeting-time" style={{ fontSize: '32px', fontWeight: '800', color: '#1d4ed8', fontFamily: 'monospace', letterSpacing: '0.5px', lineHeight: 1.1 }}>
             {timeText}
           </div>
-          <div style={{ fontSize: '12.5px', fontWeight: '700', color: '#64748b', marginTop: '4px' }}>
+          <div className="dash-greeting-date" style={{ fontSize: '12.5px', fontWeight: '700', color: '#64748b', marginTop: '4px' }}>
             {dateText}
           </div>
         </div>
       </div>
 
       {/* PAGE ACTIONS BAR */}
-      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginBottom: '16px' }}>
-        <div style={{ fontSize: '11.5px', color: 'var(--text-muted)', marginRight: 'auto', alignSelf: 'center', fontWeight: '500' }}>
+      <div className="dash-actions-bar" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', marginBottom: '16px', flexWrap: 'wrap' }}>
+        <div className="dash-last-update" style={{ fontSize: '11.5px', color: 'var(--text-muted)', fontWeight: '500' }}>
           Dữ liệu cập nhật lần cuối: {lastUpdateTime}
         </div>
         {!isReadOnlyHome && (
-          <button className="btn-secondary" onClick={() => handleQuickAction('finance')} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '8px 14px', borderRadius: '8px', fontSize: '0.82rem' }}>
-            Quản lý thu chi
-          </button>
-        )}
-        {!isReadOnlyHome && (
-          <button className="btn-primary" onClick={() => handleQuickAction('residents', 'open-add-resident-modal')} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '8px 14px', borderRadius: '8px', fontSize: '0.82rem' }}>
-            <svg width="14" height="14" fill="none" stroke="white" viewBox="0 0 24 24" strokeWidth="2"><path d="M16 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2" /><circle cx="8.5" cy="7" r="4" /><line x1="20" y1="8" x2="20" y2="14" /><line x1="23" y1="11" x2="17" y2="11" /></svg>
-            Thêm nhân khẩu mới
-          </button>
+          <div className="dash-actions-btns" style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+            <button className="btn-secondary" onClick={() => handleQuickAction('finance')} style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px', padding: '8px 14px', borderRadius: '8px', fontSize: '0.82rem', whiteSpace: 'nowrap' }}>
+              Quản lý thu chi
+            </button>
+            <button className="btn-primary" onClick={() => handleQuickAction('residents', 'open-add-resident-modal')} style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px', padding: '8px 14px', borderRadius: '8px', fontSize: '0.82rem', whiteSpace: 'nowrap' }}>
+              <svg width="14" height="14" fill="none" stroke="white" viewBox="0 0 24 24" strokeWidth="2"><path d="M16 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2" /><circle cx="8.5" cy="7" r="4" /><line x1="20" y1="8" x2="20" y2="14" /><line x1="23" y1="11" x2="17" y2="11" /></svg>
+              Thêm nhân khẩu mới
+            </button>
+          </div>
         )}
       </div>
 
@@ -1141,7 +1142,7 @@ const Dashboard = () => {
           <div className="card-gov-body">
             
             {/* Quick action grid */}
-            <div className="quick-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '10px' }}>
+            <div className="quick-grid">
               <div className="quick-btn" onClick={() => handleQuickAction('households')} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '7px', padding: '14px 8px', background: 'var(--bg-main)', borderRadius: '10px', cursor: 'pointer', transition: 'all 0.2s', border: '1px solid transparent' }}>
                 <div className="q-icon" style={{ background: '#E3F2FD', width: '36px', height: '36px', borderRadius: '9px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                   <svg width="18" height="18" fill="none" stroke="#1565C0" strokeWidth="2" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>

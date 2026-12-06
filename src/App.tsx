@@ -6173,11 +6173,11 @@ const App = () => {
 
       {/* ═══ FLOATING BUTTONS: Zalo + AI Chat (always visible) ═══ */}
       <>
-          {/* Floating Button Group — Zalo trên / AI dưới */}
+          {/* Floating Button Group — Zalo trên / AI dưới (trên mobile ẩn nút AI nổi vì đã có nút AI giữa thanh dưới) */}
           <div style={{
             position: 'fixed',
-            bottom: isMobileViewport ? '82px' : '20px',
-            right: isMobileViewport ? '14px' : '20px',
+            bottom: isMobileViewport ? '78px' : '20px',
+            right: isMobileViewport ? '10px' : '20px',
             display: 'flex',
             flexDirection: 'column',
             gap: '10px',
@@ -6190,7 +6190,9 @@ const App = () => {
                 onClick={() => { setZaloOpen(v => !v); setAiChatOpen(false); }}
                 title="Nhóm Zalo hỗ trợ"
                 style={{
-                  width: '52px', height: '52px', borderRadius: '16px',
+                  width: isMobileViewport ? '42px' : '52px',
+                  height: isMobileViewport ? '42px' : '52px',
+                  borderRadius: isMobileViewport ? '13px' : '16px',
                   background: zaloOpen ? '#0068ff' : '#fff',
                   border: `2px solid ${zaloOpen ? '#0068ff' : '#dbeafe'}`,
                   cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -6198,41 +6200,48 @@ const App = () => {
                   transition: 'all 0.2s ease', padding: 0, overflow: 'hidden'
                 }}
               >
-                <svg viewBox="0 0 48 48" width="38" height="38" xmlns="http://www.w3.org/2000/svg">
+                <svg viewBox="0 0 48 48" width={isMobileViewport ? '30' : '38'} height={isMobileViewport ? '30' : '38'} xmlns="http://www.w3.org/2000/svg">
                   <rect width="48" height="48" rx="12" fill={zaloOpen ? '#0068ff' : '#fff'}/>
                   <text x="6" y="29" fontFamily="Arial, sans-serif" fontWeight="900" fontSize="16" fill={zaloOpen ? '#fff' : '#0068ff'} letterSpacing="-0.5">Zalo</text>
                   <path d="M8 36 Q14 44 22 40" stroke={zaloOpen ? '#fff' : '#0068ff'} strokeWidth="3" fill="none" strokeLinecap="round"/>
                 </svg>
               </button>
-              <span style={{ fontSize: '0.65rem', fontWeight: '600', color: '#64748b', letterSpacing: '0.2px' }}>Zalo</span>
+              {!isMobileViewport && (
+                <span style={{ fontSize: '0.65rem', fontWeight: '600', color: '#64748b', letterSpacing: '0.2px' }}>Zalo</span>
+              )}
             </div>
 
-            {/* AI Chat Button */}
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
-              <button
-                onClick={() => { setAiChatOpen(v => !v); setZaloOpen(false); }}
-                title="Chat với Trợ lý AI"
-                style={{
-                  width: '52px', height: '52px', borderRadius: '16px',
-                  background: aiChatOpen ? '#2563eb' : '#fff',
-                  border: `2px solid ${aiChatOpen ? '#2563eb' : '#bfdbfe'}`,
-                  color: aiChatOpen ? '#fff' : '#2563eb',
-                  cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  boxShadow: aiChatOpen ? '0 6px 18px rgba(37,99,235,0.35)' : '0 4px 14px rgba(37,99,235,0.18)',
-                  transition: 'all 0.2s ease', flexShrink: 0
-                }}
-              >
-                <Bot size={26} />
-              </button>
-              <span style={{ fontSize: '0.65rem', fontWeight: '600', color: '#64748b', letterSpacing: '0.2px' }}>Trợ lý AI</span>
-            </div>
+            {/* AI Chat Button (chỉ hiện ở desktop; mobile dùng nút Bot ở giữa thanh đáy) */}
+            {!isMobileViewport && (
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
+                <button
+                  onClick={() => { setAiChatOpen(v => !v); setZaloOpen(false); }}
+                  title="Chat với Trợ lý AI"
+                  style={{
+                    width: '52px', height: '52px', borderRadius: '16px',
+                    background: aiChatOpen ? '#2563eb' : '#fff',
+                    border: `2px solid ${aiChatOpen ? '#2563eb' : '#bfdbfe'}`,
+                    color: aiChatOpen ? '#fff' : '#2563eb',
+                    cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    boxShadow: aiChatOpen ? '0 6px 18px rgba(37,99,235,0.35)' : '0 4px 14px rgba(37,99,235,0.18)',
+                    transition: 'all 0.2s ease', flexShrink: 0
+                  }}
+                >
+                  <Bot size={26} />
+                </button>
+                <span style={{ fontSize: '0.65rem', fontWeight: '600', color: '#64748b', letterSpacing: '0.2px' }}>Trợ lý AI</span>
+              </div>
+            )}
           </div>
 
 
           {/* Zalo Popup — hiển thị bên trái nút Zalo */}
           {zaloOpen && (
             <div style={{
-              position: 'fixed', bottom: '100px', right: '90px', zIndex: 1300,
+              position: 'fixed',
+              bottom: isMobileViewport ? '128px' : '100px',
+              right: isMobileViewport ? '12px' : '90px',
+              zIndex: 1300,
               background: '#fff', border: '2px solid #dbeafe',
               borderRadius: '16px', padding: '20px',
               boxShadow: '0 8px 32px rgba(0,104,255,0.14)',
