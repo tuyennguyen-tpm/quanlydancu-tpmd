@@ -2,7 +2,7 @@
 // Syncs across all computers & phones via Supabase Storage bucket 'cadastral-maps' + app_config metadata,
 // while caching locally in IndexedDB for instant offline access.
 
-import { getSessionUserId, supabase } from './db';
+import { getActualSessionUserId, getSessionUserId, supabase } from './db';
 
 export interface CadTextItem {
   x: number;
@@ -391,8 +391,9 @@ export const uploadRecordToCloud = async (
       publicUrl,
     };
 
+    const authUserId = (await getActualSessionUserId()) || uId;
     const { error: cfgErr } = await supabase.from('app_config').upsert({
-      user_id: uId,
+      user_id: authUserId,
       key: CONFIG_KEY,
       value: JSON.stringify(metaPayload),
       updated_at: new Date().toISOString(),
@@ -455,18 +456,34 @@ export const syncCadastralMapFromCloud = async (
 
   try {
     const uId = await getEffectiveTenantUserId();
-    if (!uId) return localRec;
 
-    const { data, error } = await supabase
-      .from('app_config')
-      .select('value')
-      .eq('user_id', uId)
-      .eq('key', CONFIG_KEY)
-      .maybeSingle();
+    // 1. Tìm metadata theo đúng user_id hiện tại trước
+    let configValue: string | null = null;
+    if (uId) {
+      const { data } = await supabase
+        .from('app_config')
+        .select('value')
+        .eq('user_id', uId)
+        .eq('key', CONFIG_KEY)
+        .maybeSingle();
+      if (data?.value) configValue = data.value;
+    }
 
-    if (error || !data?.value) return localRec;
+    // 2. Fallback: nếu điện thoại đăng nhập chế độ Khách / tài khoản khác cùng hệ thống, lấy bản đồ mới nhất trong app_config
+    if (!configValue) {
+      const { data: fallbackData } = await supabase
+        .from('app_config')
+        .select('value')
+        .eq('key', CONFIG_KEY)
+        .order('updated_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (fallbackData?.value) configValue = fallbackData.value;
+    }
 
-    const cloudMeta = JSON.parse(data.value) as {
+    if (!configValue) return localRec;
+
+    const cloudMeta = JSON.parse(configValue) as {
       fileName: string;
       fileType: 'dwg' | 'pdf' | 'image';
       fileSize: number;
