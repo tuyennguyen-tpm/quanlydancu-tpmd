@@ -130,6 +130,8 @@ const Households = () => {
   const [incomeFilter, setIncomeFilter] = useState<string>('all');
   const [giftFilter, setGiftFilter] = useState<string>('all');
   const [awayFilter, setAwayFilter] = useState<string>('all');
+  const [showFilterDropdown, setShowFilterDropdown] = useState<boolean>(false);
+  const [showExportMenu, setShowExportMenu] = useState<boolean>(false);
   const currentGiftYear = new Date().getFullYear();
   const [groupFilter, setGroupFilter] = useState<string>('all');
   const [tdpList, setTdpList] = useState<any[]>([]);
@@ -2491,270 +2493,343 @@ const Households = () => {
         </div>
       </div>
 
-      <div className="filter-bar" style={{ flexWrap: 'wrap', gap: '10px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <div className="search-box" style={{ width: '250px', maxWidth: '100%', height: '36px' }}>
-            <Search size={16} />
-            <input 
-              type="text" 
-              placeholder="Tìm hoặc đọc tên hộ..." 
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-            />
-          </div>
-          <VoiceInputButton
-            currentValue={searchInput}
-            size="sm"
-            showAiRefine={false}
-            title="Tìm kiếm hộ gia đình bằng giọng nói"
-            onTranscript={(text) => setSearchInput(text)}
-          />
-        </div>
-        
-        <div className="filter-tabs" style={{ flexWrap: 'wrap' }}>
-          <button className={`tab-mini ${policyFilter === 'all' ? 'active' : ''}`} onClick={() => setPolicyFilter('all')}>Tất cả</button>
-          <button className={`tab-mini ${policyFilter === 'has_temp' ? 'active' : ''}`} onClick={() => setPolicyFilter('has_temp')}>Tạm trú, tạm vắng</button>
-          <button className={`tab-mini ${policyFilter === 'poor' ? 'active' : ''}`} onClick={() => setPolicyFilter('poor')}>Hộ nghèo</button>
-          <button className={`tab-mini ${policyFilter === 'near_poor' ? 'active' : ''}`} onClick={() => setPolicyFilter('near_poor')}>Hộ cận nghèo</button>
-          <button className={`tab-mini ${policyFilter === 'policy_family' ? 'active' : ''}`} onClick={() => setPolicyFilter('policy_family')}>Gia đình chính sách</button>
-          <button className={`tab-mini ${policyFilter === 'martyr_family' ? 'active' : ''}`} onClick={() => setPolicyFilter('martyr_family')}>Người có công/ Thân nhân liệt sỹ</button>
-        </div>
+      <div className="filter-bar" style={{ flexDirection: 'column', alignItems: 'stretch', gap: '10px', position: 'relative' }}>
+        {/* Hàng chính siêu gọn: Tìm kiếm + Nút sổ xuống Bộ lọc + Tóm tắt + Nút sổ xuống In/Xuất */}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', width: '100%' }}>
+          {/* Cụm trái: Tìm kiếm + Nút sổ xuống Bộ lọc */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', flex: '1 1 280px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flex: '1 1 210px', maxWidth: '320px' }}>
+              <div className="search-box" style={{ width: '100%', height: '36px' }}>
+                <Search size={16} />
+                <input 
+                  type="text" 
+                  placeholder="Tìm hoặc đọc tên hộ..." 
+                  value={searchInput}
+                  onChange={(e) => setSearchInput(e.target.value)}
+                />
+              </div>
+              <VoiceInputButton
+                currentValue={searchInput}
+                size="sm"
+                showAiRefine={false}
+                title="Tìm kiếm hộ gia đình bằng giọng nói"
+                onTranscript={(text) => setSearchInput(text)}
+              />
+            </div>
 
-        {/* Lọc theo phân quyền & Nút in/xuất */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginLeft: 'auto' }}>
-          {/* Widget Tổng hộ nhỏ gọn */}
-          <div style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px',
-            padding: '6px 12px',
-            borderRadius: '8px',
-            border: '1.5px solid var(--border)',
-            backgroundColor: '#eff6ff',
-            color: '#1e3a8a',
-            fontSize: '0.82rem',
-            fontWeight: '700',
-            whiteSpace: 'nowrap'
-          }}>
-            <Home size={14} style={{ color: '#2563eb' }} />
-            <span>Tổng: <strong style={{ fontSize: '0.88rem', color: '#1d4ed8' }}>{formatNumber(stats.totalHouseholds)}</strong> hộ</span>
+            {(() => {
+              const activeFilterCount =
+                (policyFilter !== 'all' ? 1 : 0) +
+                (incomeFilter !== 'all' ? 1 : 0) +
+                (giftFilter !== 'all' ? 1 : 0) +
+                (awayFilter !== 'all' ? 1 : 0) +
+                ((isWardAdmin ? tdpFilter : groupFilter) !== 'all' ? 1 : 0);
+              return (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowFilterDropdown(prev => !prev);
+                      setShowExportMenu(false);
+                    }}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      height: '36px',
+                      padding: '0 13px',
+                      borderRadius: '9px',
+                      border: (showFilterDropdown || activeFilterCount > 0) ? '1.5px solid #2563eb' : '1.5px solid var(--border)',
+                      backgroundColor: (showFilterDropdown || activeFilterCount > 0) ? '#eff6ff' : '#ffffff',
+                      color: (showFilterDropdown || activeFilterCount > 0) ? '#1d4ed8' : '#334155',
+                      fontWeight: '700',
+                      fontSize: '0.84rem',
+                      cursor: 'pointer',
+                      whiteSpace: 'nowrap'
+                    }}
+                  >
+                    <Filter size={15} />
+                    <span>Bộ lọc{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
+                    <span style={{ fontSize: '0.7rem', marginLeft: '2px' }}>{showFilterDropdown ? '▲' : '▼'}</span>
+                  </button>
+
+                  {activeFilterCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPolicyFilter('all');
+                        setIncomeFilter('all');
+                        setGiftFilter('all');
+                        setAwayFilter('all');
+                        setGroupFilter('all');
+                        setTdpFilter('all');
+                      }}
+                      style={{
+                        height: '36px',
+                        padding: '0 10px',
+                        borderRadius: '9px',
+                        border: '1px solid #fecaca',
+                        backgroundColor: '#fef2f2',
+                        color: '#dc2626',
+                        fontWeight: '600',
+                        fontSize: '0.78rem',
+                        cursor: 'pointer',
+                        whiteSpace: 'nowrap'
+                      }}
+                    >
+                      ✕ Xóa lọc
+                    </button>
+                  )}
+                </>
+              );
+            })()}
           </div>
 
-          {/* Widget Tổng nhân khẩu nhỏ gọn */}
-          <div style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px',
-            padding: '6px 12px',
-            borderRadius: '8px',
-            border: '1.5px solid var(--border)',
-            backgroundColor: '#f0fdf4',
-            color: '#166534',
-            fontSize: '0.82rem',
-            fontWeight: '700',
-            whiteSpace: 'nowrap'
-          }}>
-            <Users size={14} style={{ color: '#16a34a' }} />
-            <span>NK: <strong style={{ fontSize: '0.88rem', color: '#15803d' }}>{formatNumber(stats.totalResidents)}</strong> người</span>
-          </div>
-
-          {/* Widget Vắng mặt tại địa phương (đi làm ăn xa) */}
-          <button
-            type="button"
-            onClick={() => setAwayFilter(prev => prev === 'away' ? 'all' : 'away')}
-            title="Bấm để lọc nhanh các hộ có nhà nhưng cả nhà đi làm ăn xa (vắng mặt tại địa phương)"
-            style={{
-              display: 'flex',
+          {/* Cụm phải: Thống kê gọn + Nút sổ xuống In / Xuất */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            <div style={{
+              display: 'inline-flex',
               alignItems: 'center',
-              gap: '6px',
+              gap: '10px',
               padding: '6px 12px',
-              borderRadius: '8px',
-              border: awayFilter === 'away' ? '1.5px solid #7c3aed' : '1.5px solid #e9d5ff',
-              backgroundColor: awayFilter === 'away' ? '#f3e8ff' : '#faf5ff',
-              color: '#6b21a8',
-              fontSize: '0.82rem',
+              borderRadius: '9px',
+              border: '1px solid #dbeafe',
+              backgroundColor: '#f8fafc',
+              fontSize: '0.81rem',
               fontWeight: '700',
               whiteSpace: 'nowrap',
-              cursor: 'pointer'
-            }}
-          >
-            <span>✈️ Vắng: <strong style={{ fontSize: '0.88rem', color: '#7c3aed' }}>{formatNumber(stats.awayHouseholds)}</strong> hộ / <strong style={{ fontSize: '0.88rem', color: '#7c3aed' }}>{formatNumber(stats.absentResidents)}</strong> người</span>
-          </button>
-          {/* Dropdown lọc Mức thu nhập (kinh tế hộ) */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <select
-              value={incomeFilter}
-              onChange={(e) => setIncomeFilter(e.target.value)}
-              title="Lọc theo phân loại mức thu nhập hộ gia đình"
-              style={{
-                padding: '6px 12px',
-                borderRadius: '8px',
-                border: '1.5px solid var(--border)',
-                backgroundColor: incomeFilter !== 'all' ? '#ecfdf5' : '#fff',
-                color: incomeFilter !== 'all' ? '#047857' : 'var(--text-main)',
-                fontWeight: incomeFilter !== 'all' ? '700' : '500',
-                fontSize: '0.85rem',
-                cursor: 'pointer',
-                minWidth: '145px'
-              }}
-            >
-              <option value="all">💰 Mức thu nhập</option>
-              {INCOME_LEVELS.map(lvl => (
-                <option key={lvl.value} value={lvl.value}>{lvl.label}</option>
-              ))}
-              <option value="unclassified">Chưa phân loại</option>
-            </select>
-          </div>
-
-          {/* Dropdown lọc Số lần nhận quà trong năm */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <select
-              value={giftFilter}
-              onChange={(e) => setGiftFilter(e.target.value)}
-              title={`Lọc hộ theo số lần nhận quà trong năm ${currentGiftYear}`}
-              style={{
-                padding: '6px 12px',
-                borderRadius: '8px',
-                border: '1.5px solid var(--border)',
-                backgroundColor: giftFilter !== 'all' ? '#fffbeb' : '#fff',
-                color: giftFilter !== 'all' ? '#b45309' : 'var(--text-main)',
-                fontWeight: giftFilter !== 'all' ? '700' : '500',
-                fontSize: '0.85rem',
-                cursor: 'pointer',
-                minWidth: '145px'
-              }}
-            >
-              <option value="all">🎁 Quà năm {currentGiftYear}</option>
-              <option value="none_this_year">Chưa nhận quà {currentGiftYear}</option>
-              <option value="has_this_year">Đã nhận ≥ 1 lần ({currentGiftYear})</option>
-              <option value="two_plus_this_year">Đã nhận ≥ 2 lần ({currentGiftYear})</option>
-            </select>
-          </div>
-
-          {/* Dropdown lọc Hiện diện / Đi làm ăn xa */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <select
-              value={awayFilter}
-              onChange={(e) => setAwayFilter(e.target.value)}
-              title="Lọc hộ có mặt tại địa phương hay cả nhà đi làm ăn xa"
-              style={{
-                padding: '6px 12px',
-                borderRadius: '8px',
-                border: '1.5px solid var(--border)',
-                backgroundColor: awayFilter !== 'all' ? '#faf5ff' : '#fff',
-                color: awayFilter !== 'all' ? '#7c3aed' : 'var(--text-main)',
-                fontWeight: awayFilter !== 'all' ? '700' : '500',
-                fontSize: '0.85rem',
-                cursor: 'pointer',
-                minWidth: '145px'
-              }}
-            >
-              <option value="all">🏠 Hiện diện (Tất cả)</option>
-              <option value="present">Có mặt tại địa phương</option>
-              <option value="away">✈️ Cả nhà đi làm ăn xa</option>
-            </select>
-          </div>
-
-          {isWardAdmin ? (
-            /* Dropdown lọc Tổ dân phố (tài khoản phường) */
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <MapPin size={15} style={{ color: 'var(--text-muted)' }} />
-              <select
-                value={tdpFilter}
-                onChange={(e) => setTdpFilter(e.target.value)}
-                style={{
-                  padding: '6px 12px',
-                  borderRadius: '8px',
-                  border: '1.5px solid var(--border)',
-                  backgroundColor: tdpFilter !== 'all' ? '#eff6ff' : '#fff',
-                  color: tdpFilter !== 'all' ? '#2563eb' : 'var(--text-main)',
-                  fontWeight: tdpFilter !== 'all' ? '700' : '500',
-                  fontSize: '0.85rem',
-                  cursor: 'pointer',
-                  minWidth: '150px'
-                }}
-              >
-                <option value="all">Tất cả TDP</option>
-                {tdpList.map(t => (
-                  <option key={t.id} value={t.id}>{t.tdp_name || t.full_name || 'Tổ dân phố'}</option>
-                ))}
-              </select>
+              flexWrap: 'wrap'
+            }}>
+              <span style={{ color: '#1d4ed8', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                <Home size={14} /> {formatNumber(stats.totalHouseholds)} hộ
+              </span>
+              <span style={{ color: '#cbd5e1' }}>|</span>
+              <span style={{ color: '#15803d', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                <Users size={14} /> {formatNumber(stats.totalResidents)} NK
+              </span>
+              {stats.awayHouseholds > 0 && (
+                <>
+                  <span style={{ color: '#cbd5e1' }}>|</span>
+                  <span
+                    onClick={() => setAwayFilter(prev => prev === 'away' ? 'all' : 'away')}
+                    title="Bấm để lọc nhanh hộ đi làm ăn xa"
+                    style={{ color: '#7c3aed', cursor: 'pointer' }}
+                  >
+                    ✈️ {formatNumber(stats.awayHouseholds)} hộ vắng
+                  </span>
+                </>
+              )}
             </div>
-          ) : (
-            /* Dropdown lọc Tổ tự quản (tài khoản tổ dân phố) */
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <Filter size={15} style={{ color: 'var(--text-muted)' }} />
-              <select
-                value={groupFilter}
-                onChange={(e) => setGroupFilter(e.target.value)}
-                style={{
-                  padding: '6px 12px',
-                  borderRadius: '8px',
-                  border: '1.5px solid var(--border)',
-                  backgroundColor: groupFilter !== 'all' ? '#eff6ff' : '#fff',
-                  color: groupFilter !== 'all' ? '#2563eb' : 'var(--text-main)',
-                  fontWeight: groupFilter !== 'all' ? '700' : '500',
-                  fontSize: '0.85rem',
-                  cursor: 'pointer',
-                  minWidth: '120px'
-                }}
-              >
-                <option value="all">Tất cả Tổ</option>
-                {groups.map(g => (
-                  <option key={g} value={g}>{g}</option>
-                ))}
-              </select>
-            </div>
-          )}
 
-          {/* Nút In A4 – chỉ hiện với vai trò có quyền (không phải Trang chủ/demo) */}
-          {canPrintExport && (
-            <button
-              onClick={handlePrintList}
-              title={`In danh sách${policyFilter !== 'all' ? ' (' + getPolicyLabel(policyFilter) + ')' : ''}${groupFilter !== 'all' ? ' – ' + groupFilter : ''}`}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '7px 14px',
-                borderRadius: '8px',
-                border: '1.5px solid #cbd5e1',
-                backgroundColor: '#fff',
-                color: '#334155',
-                fontWeight: '700',
-                fontSize: '0.82rem',
-                cursor: 'pointer',
-                whiteSpace: 'nowrap'
-              }}
-            >
-              <Printer size={15} /> In A4
-            </button>
-          )}
+            {canPrintExport && (
+              <div style={{ position: 'relative' }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowExportMenu(prev => !prev);
+                    setShowFilterDropdown(false);
+                  }}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    height: '36px',
+                    padding: '0 13px',
+                    borderRadius: '9px',
+                    border: '1.5px solid #bbf7d0',
+                    backgroundColor: '#f0fdf4',
+                    color: '#15803d',
+                    fontWeight: '700',
+                    fontSize: '0.83rem',
+                    cursor: 'pointer',
+                    whiteSpace: 'nowrap'
+                  }}
+                >
+                  <FileSpreadsheet size={15} />
+                  <span>In / Xuất</span>
+                  <span style={{ fontSize: '0.68rem' }}>{showExportMenu ? '▲' : '▼'}</span>
+                </button>
 
-          {/* Nút Xuất Excel – chỉ hiện với vai trò có quyền (không phải Trang chủ/demo) */}
-          {canPrintExport && (
-            <button
-              onClick={handleExportListExcel}
-              title={`Xuất Excel danh sách hộ dân`}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '7px 14px',
-                borderRadius: '8px',
-                border: '1.5px solid #bbf7d0',
-                backgroundColor: '#f0fdf4',
-                color: '#16a34a',
-                fontWeight: '700',
-                fontSize: '0.82rem',
-                cursor: 'pointer',
-                whiteSpace: 'nowrap'
-              }}
-            >
-              <FileSpreadsheet size={15} /> Xuất Excel
-            </button>
-          )}
+                {showExportMenu && (
+                  <div style={{
+                    position: 'absolute',
+                    top: 'calc(100% + 6px)',
+                    right: 0,
+                    minWidth: '185px',
+                    backgroundColor: '#ffffff',
+                    border: '1px solid #cbd5e1',
+                    borderRadius: '10px',
+                    boxShadow: '0 10px 25px rgba(15, 23, 42, 0.14)',
+                    padding: '6px',
+                    zIndex: 80,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '4px'
+                  }}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowExportMenu(false);
+                        handlePrintList();
+                      }}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '8px',
+                        width: '100%',
+                        padding: '8px 10px',
+                        borderRadius: '7px',
+                        border: 'none',
+                        backgroundColor: 'transparent',
+                        color: '#334155',
+                        fontWeight: '600',
+                        fontSize: '0.84rem',
+                        cursor: 'pointer',
+                        textAlign: 'left'
+                      }}
+                    >
+                      <Printer size={15} style={{ color: '#2563eb' }} /> In danh sách A4
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowExportMenu(false);
+                        handleExportListExcel();
+                      }}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '8px',
+                        width: '100%',
+                        padding: '8px 10px',
+                        borderRadius: '7px',
+                        border: 'none',
+                        backgroundColor: 'transparent',
+                        color: '#15803d',
+                        fontWeight: '600',
+                        fontSize: '0.84rem',
+                        cursor: 'pointer',
+                        textAlign: 'left'
+                      }}
+                    >
+                      <FileSpreadsheet size={15} /> Xuất file Excel
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
+
+        {/* Bảng Bộ lọc sổ xuống gọn gàng (ẩn khi không dùng) */}
+        {showFilterDropdown && (
+          <div style={{
+            width: '100%',
+            padding: '12px 14px',
+            borderRadius: '12px',
+            backgroundColor: '#f8fafc',
+            border: '1px solid #cbd5e1',
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))',
+            gap: '10px',
+            boxSizing: 'border-box'
+          }}>
+            <div>
+              <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '700', color: '#475569', marginBottom: '4px' }}>
+                📋 Diện chính sách
+              </label>
+              <select
+                value={policyFilter}
+                onChange={(e) => setPolicyFilter(e.target.value)}
+                style={{ width: '100%', padding: '7px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', fontSize: '0.84rem', fontWeight: policyFilter !== 'all' ? '700' : '500' }}
+              >
+                <option value="all">Tất cả diện chính sách</option>
+                <option value="has_temp">Tạm trú, tạm vắng</option>
+                <option value="poor">Hộ nghèo</option>
+                <option value="near_poor">Hộ cận nghèo</option>
+                <option value="policy_family">Gia đình chính sách</option>
+                <option value="martyr_family">Người có công / Thân nhân liệt sỹ</option>
+              </select>
+            </div>
+
+            <div>
+              <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '700', color: '#475569', marginBottom: '4px' }}>
+                💰 Mức thu nhập (nội bộ TDP)
+              </label>
+              <select
+                value={incomeFilter}
+                onChange={(e) => setIncomeFilter(e.target.value)}
+                style={{ width: '100%', padding: '7px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', fontSize: '0.84rem', fontWeight: incomeFilter !== 'all' ? '700' : '500' }}
+              >
+                <option value="all">Tất cả mức thu nhập</option>
+                {INCOME_LEVELS.map(lvl => (
+                  <option key={lvl.value} value={lvl.value}>{lvl.label}</option>
+                ))}
+                <option value="unclassified">Chưa phân loại</option>
+              </select>
+            </div>
+
+            <div>
+              <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '700', color: '#475569', marginBottom: '4px' }}>
+                🎁 Nhận quà năm {currentGiftYear}
+              </label>
+              <select
+                value={giftFilter}
+                onChange={(e) => setGiftFilter(e.target.value)}
+                style={{ width: '100%', padding: '7px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', fontSize: '0.84rem', fontWeight: giftFilter !== 'all' ? '700' : '500' }}
+              >
+                <option value="all">Tất cả (Quà {currentGiftYear})</option>
+                <option value="none_this_year">Chưa nhận quà {currentGiftYear}</option>
+                <option value="has_this_year">Đã nhận ≥ 1 lần ({currentGiftYear})</option>
+                <option value="two_plus_this_year">Đã nhận ≥ 2 lần ({currentGiftYear})</option>
+              </select>
+            </div>
+
+            <div>
+              <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '700', color: '#475569', marginBottom: '4px' }}>
+                🏠 Hiện diện tại địa phương
+              </label>
+              <select
+                value={awayFilter}
+                onChange={(e) => setAwayFilter(e.target.value)}
+                style={{ width: '100%', padding: '7px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', fontSize: '0.84rem', fontWeight: awayFilter !== 'all' ? '700' : '500' }}
+              >
+                <option value="all">Tất cả hiện diện</option>
+                <option value="present">Có mặt tại địa phương</option>
+                <option value="away">✈️ Cả nhà đi làm ăn xa</option>
+              </select>
+            </div>
+
+            <div>
+              <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '700', color: '#475569', marginBottom: '4px' }}>
+                {isWardAdmin ? '📍 Tổ dân phố' : '👥 Tổ tự quản'}
+              </label>
+              {isWardAdmin ? (
+                <select
+                  value={tdpFilter}
+                  onChange={(e) => setTdpFilter(e.target.value)}
+                  style={{ width: '100%', padding: '7px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', fontSize: '0.84rem', fontWeight: tdpFilter !== 'all' ? '700' : '500' }}
+                >
+                  <option value="all">Tất cả TDP</option>
+                  {tdpList.map(t => (
+                    <option key={t.id} value={t.id}>{t.tdp_name || t.full_name || 'Tổ dân phố'}</option>
+                  ))}
+                </select>
+              ) : (
+                <select
+                  value={groupFilter}
+                  onChange={(e) => setGroupFilter(e.target.value)}
+                  style={{ width: '100%', padding: '7px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', fontSize: '0.84rem', fontWeight: groupFilter !== 'all' ? '700' : '500' }}
+                >
+                  <option value="all">Tất cả Tổ</option>
+                  {groups.map(g => (
+                    <option key={g} value={g}>{g}</option>
+                  ))}
+                </select>
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="household-grid">
