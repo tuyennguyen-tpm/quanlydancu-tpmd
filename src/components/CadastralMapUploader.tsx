@@ -4,6 +4,8 @@ import {
   formatFileSizeMB,
   getCadastralMapMeta,
   processAndSaveCadastralMap,
+  syncCadastralMapFromCloud,
+  syncCurrentLocalMapToCloud,
   type CadastralMapMeta,
 } from '../services/cadastralMapDb';
 import { showToast } from '../utils/toast';
@@ -21,12 +23,31 @@ export const CadastralMapUploader: React.FC<CadastralMapUploaderProps> = ({ onOp
   const loadMeta = async () => {
     const m = await getCadastralMapMeta();
     setMeta(m);
+    if (!m) {
+      // Thử kiểm tra đám mây xem máy khác đã tải bản đồ lên chưa
+      const synced = await syncCadastralMapFromCloud();
+      if (synced) {
+        setMeta({
+          id: synced.id,
+          fileName: synced.fileName,
+          fileType: synced.fileType,
+          fileSize: synced.fileSize,
+          uploadedAt: synced.uploadedAt,
+          entityCount: synced.entityCount,
+          layerCount: synced.layerCount,
+          cloudSynced: synced.cloudSynced,
+          storagePath: synced.storagePath,
+          publicUrl: synced.publicUrl,
+          cloudError: synced.cloudError,
+        });
+      }
+    }
   };
 
   useEffect(() => {
     loadMeta();
     const handler = () => {
-      loadMeta();
+      getCadastralMapMeta().then(setMeta);
     };
     window.addEventListener('cadastral-map-updated', handler);
     return () => window.removeEventListener('cadastral-map-updated', handler);
@@ -43,7 +64,11 @@ export const CadastralMapUploader: React.FC<CadastralMapUploaderProps> = ({ onOp
       const saved = await processAndSaveCadastralMap(file, (msg) => setStatusMsg(msg));
       setMeta(saved);
       setStatusMsg('');
-      showToast(`Đã tải lên bản đồ "${saved.fileName}" thành công!`, 'success');
+      if (saved.cloudSynced) {
+        showToast(`Đã tải lên & đồng bộ đám mây "${saved.fileName}" thành công!`, 'success');
+      } else {
+        showToast(`Đã lưu "${saved.fileName}" trên máy này. ${saved.cloudError || ''}`, 'warning');
+      }
     } catch (err: any) {
       console.error('[CadastralMapUploader] Upload error:', err);
       setStatusMsg('');
@@ -53,9 +78,30 @@ export const CadastralMapUploader: React.FC<CadastralMapUploaderProps> = ({ onOp
     }
   };
 
+  const handleSyncToCloud = async () => {
+    try {
+      setIsProcessing(true);
+      setStatusMsg('Đang đẩy bản đồ lên đám mây...');
+      const updated = await syncCurrentLocalMapToCloud((msg) => setStatusMsg(msg));
+      if (updated) {
+        setMeta(updated);
+        if (updated.cloudSynced) {
+          showToast('Đã đồng bộ bản đồ lên đám mây! Máy khác và điện thoại đã xem được ngay.', 'success');
+        } else {
+          showToast(updated.cloudError || 'Chưa đồng bộ được lên đám mây.', 'warning');
+        }
+      }
+    } catch (err: any) {
+      showToast(err?.message || 'Lỗi đồng bộ đám mây.', 'danger');
+    } finally {
+      setIsProcessing(false);
+      setStatusMsg('');
+    }
+  };
+
   const handleDelete = async () => {
     if (!meta) return;
-    if (!window.confirm(`Bạn có chắc chắn muốn xóa file bản đồ "${meta.fileName}"?`)) return;
+    if (!window.confirm(`Bạn có chắc chắn muốn xóa file bản đồ "${meta.fileName}" trên máy này và đám mây?`)) return;
     try {
       await deleteCadastralMap();
       setMeta(null);
@@ -84,7 +130,7 @@ export const CadastralMapUploader: React.FC<CadastralMapUploaderProps> = ({ onOp
             📐 Bản đồ địa chính / Tổng mặt bằng (AutoCAD .DWG / PDF / Ảnh)
           </div>
           <div style={{ fontSize: '0.78rem', color: '#475569', marginTop: '2px' }}>
-            Tải trực tiếp file <strong>.dwg</strong> (không cần cài AutoCAD), <strong>.pdf</strong> hoặc ảnh để xem phóng to/thu nhỏ trong mục <strong>Bản đồ số dân cư</strong>.
+            Tải trực tiếp file <strong>.dwg</strong> (không cần cài AutoCAD), <strong>.pdf</strong> hoặc ảnh. Tự động đồng bộ đám mây để xem trên mọi máy tính và điện thoại.
           </div>
         </div>
       </div>
@@ -110,8 +156,43 @@ export const CadastralMapUploader: React.FC<CadastralMapUploaderProps> = ({ onOp
               {meta.entityCount ? ` • ${meta.entityCount.toLocaleString('vi-VN')} đối tượng CAD` : ''}
               {meta.layerCount ? ` • ${meta.layerCount} lớp` : ''}
             </div>
+            <div style={{ marginTop: '4px' }}>
+              {meta.cloudSynced ? (
+                <span style={{ fontSize: '0.73rem', fontWeight: 700, color: '#047857', background: '#ecfdf5', border: '1px solid #a7f3d0', padding: '2px 8px', borderRadius: '999px' }}>
+                  ☁️ Đã đồng bộ đám mây (xem được trên mọi máy & điện thoại)
+                </span>
+              ) : (
+                <span style={{ fontSize: '0.73rem', fontWeight: 600, color: '#b45309', background: '#fffbeb', border: '1px solid #fde68a', padding: '2px 8px', borderRadius: '999px' }}>
+                  💾 Mới lưu trên máy này — bấm "Đồng bộ đám mây" để xem trên điện thoại
+                </span>
+              )}
+            </div>
+            {meta.cloudError && !meta.cloudSynced && (
+              <div style={{ fontSize: '0.72rem', color: '#b91c1c', marginTop: '4px' }}>
+                ⚠️ {meta.cloudError}
+              </div>
+            )}
           </div>
           <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+            {!meta.cloudSynced && (
+              <button
+                type="button"
+                onClick={handleSyncToCloud}
+                disabled={isProcessing}
+                style={{
+                  padding: '6px 11px',
+                  borderRadius: '7px',
+                  border: 'none',
+                  background: '#059669',
+                  color: 'white',
+                  fontWeight: 700,
+                  fontSize: '0.78rem',
+                  cursor: isProcessing ? 'wait' : 'pointer',
+                }}
+              >
+                ☁️ Đồng bộ đám mây
+              </button>
+            )}
             {onOpenViewer && (
               <button
                 type="button"
@@ -189,7 +270,7 @@ export const CadastralMapUploader: React.FC<CadastralMapUploaderProps> = ({ onOp
             cursor: isProcessing ? 'wait' : 'pointer',
           }}
         >
-          {isProcessing ? '⏳ Đang chuyển đổi file...' : (meta ? '🔄 Tải lên file bản đồ khác (.dwg / .pdf / ảnh)' : '📤 Tải lên bản đồ (.dwg / .pdf / ảnh)')}
+          {isProcessing ? '⏳ Đang xử lý...' : (meta ? '🔄 Tải lên file bản đồ khác (.dwg / .pdf / ảnh)' : '📤 Tải lên bản đồ (.dwg / .pdf / ảnh)')}
         </button>
       </div>
     </div>

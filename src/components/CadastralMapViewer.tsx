@@ -4,6 +4,7 @@ import {
   formatFileSizeMB,
   getCadastralMap,
   processAndSaveCadastralMap,
+  syncCadastralMapFromCloud,
   type CadGeometryData,
   type CadTextItem,
   type CadastralMapRecord,
@@ -69,13 +70,37 @@ export const CadastralMapViewer: React.FC<CadastralMapViewerProps> = ({ isGuest 
   const [searchQuery, setSearchQuery] = useState('');
   const [highlightPoint, setHighlightPoint] = useState<{ x: number; y: number; label: string } | null>(null);
 
+  // Mobile touch pan & pinch-zoom tracking
+  const touchRef = useRef<{
+    mode: 'none' | 'pan' | 'pinch';
+    startX: number;
+    startY: number;
+    origCx: number;
+    origCy: number;
+    startDist: number;
+    origPpu: number;
+  }>({ mode: 'none', startX: 0, startY: 0, origCx: 0, origCy: 0, startDist: 0, origPpu: 1 });
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const loadMap = useCallback(async () => {
     setLoading(true);
     setLoadingMsg('Đang tải bản đồ địa chính...');
     try {
-      const rec = await getCadastralMap();
+      // 1. Đọc bản cục bộ trước cho nhanh, đồng thời đồng bộ từ đám mây nếu máy/điện thoại chưa có hoặc có bản mới hơn
+      let rec = await getCadastralMap();
+      if (!rec) {
+        setLoadingMsg('Đang kiểm tra & tải bản đồ từ đám mây...');
+        rec = await syncCadastralMapFromCloud((m) => setLoadingMsg(m));
+      } else {
+        // Kiểm tra ngầm xem có bản mới hơn trên đám mây không
+        syncCadastralMapFromCloud().then(cloudRec => {
+          if (cloudRec && cloudRec.uploadedAt !== rec?.uploadedAt) {
+            setRecord(cloudRec);
+          }
+        }).catch(() => {});
+      }
+
       if (rec && rec.fileType === 'dwg' && !rec.cadData && rec.originalBlob) {
         setLoadingMsg('Đang nâng cấp dữ liệu bản vẽ DWG để hiển thị siêu mượt...');
         const upgraded = await ensureCadDataForRecord(rec, (m) => setLoadingMsg(m));
@@ -358,6 +383,58 @@ export const CadastralMapViewer: React.FC<CadastralMapViewerProps> = ({ isGuest 
   };
 
   const handleCadMouseUp = () => setIsDragging(false);
+
+  // Mobile touch handlers (1-finger pan + 2-finger pinch zoom)
+  const handleCadTouchStart = (e: React.TouchEvent<HTMLCanvasElement>) => {
+    const v = viewRef.current;
+    if (e.touches.length === 1) {
+      touchRef.current = {
+        mode: 'pan',
+        startX: e.touches[0].clientX,
+        startY: e.touches[0].clientY,
+        origCx: v.cx,
+        origCy: v.cy,
+        startDist: 0,
+        origPpu: v.ppu,
+      };
+    } else if (e.touches.length === 2) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      touchRef.current = {
+        mode: 'pinch',
+        startX: (e.touches[0].clientX + e.touches[1].clientX) / 2,
+        startY: (e.touches[0].clientY + e.touches[1].clientY) / 2,
+        origCx: v.cx,
+        origCy: v.cy,
+        startDist: Math.hypot(dx, dy) || 1,
+        origPpu: v.ppu,
+      };
+    }
+  };
+
+  const handleCadTouchMove = (e: React.TouchEvent<HTMLCanvasElement>) => {
+    const v = viewRef.current;
+    const t = touchRef.current;
+    if (t.mode === 'pan' && e.touches.length === 1) {
+      const dx = e.touches[0].clientX - t.startX;
+      const dy = e.touches[0].clientY - t.startY;
+      v.cx = t.origCx - dx / v.ppu;
+      v.cy = t.origCy + dy / v.ppu;
+      drawCadCanvas();
+    } else if (t.mode === 'pinch' && e.touches.length === 2) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      const dist = Math.hypot(dx, dy) || 1;
+      const nextPpu = Math.min(v.basePpu * 200, Math.max(v.basePpu * 0.25, t.origPpu * (dist / t.startDist)));
+      v.ppu = nextPpu;
+      setZoomPercent(Math.round((v.ppu / v.basePpu) * 100));
+      drawCadCanvas();
+    }
+  };
+
+  const handleCadTouchEnd = () => {
+    touchRef.current.mode = 'none';
+  };
 
   // Search matching text labels in CAD
   const searchResults = useMemo<CadTextItem[]>(() => {
@@ -709,11 +786,15 @@ export const CadastralMapViewer: React.FC<CadastralMapViewerProps> = ({ isGuest 
                 onMouseMove={handleCadMouseMove}
                 onMouseUp={handleCadMouseUp}
                 onMouseLeave={handleCadMouseUp}
+                onTouchStart={handleCadTouchStart}
+                onTouchMove={handleCadTouchMove}
+                onTouchEnd={handleCadTouchEnd}
                 style={{
                   display: 'block',
                   width: '100%',
                   height: '100%',
                   cursor: isDragging ? 'grabbing' : 'grab',
+                  touchAction: 'none',
                 }}
               />
               <div

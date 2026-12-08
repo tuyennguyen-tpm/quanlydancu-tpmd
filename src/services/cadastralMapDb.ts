@@ -1,6 +1,8 @@
-// IndexedDB storage + client-side DWG-to-Canvas-Geometry converter (100% offline, lazy-loaded)
-// Extracts compact typed arrays (lines, polylines, circles, cleaned texts) with robust bounds
-// so even 100,000+ entity VN-2000 cadastral DWG maps render crisply at 60fps.
+// IndexedDB storage + Supabase Storage cloud sync + client-side DWG-to-Canvas-Geometry converter
+// Syncs across all computers & phones via Supabase Storage bucket 'cadastral-maps' + app_config metadata,
+// while caching locally in IndexedDB for instant offline access.
+
+import { getSessionUserId, supabase } from './db';
 
 export interface CadTextItem {
   x: number;
@@ -33,6 +35,10 @@ export interface CadastralMapMeta {
   uploadedAt: string;
   entityCount?: number;
   layerCount?: number;
+  cloudSynced?: boolean;
+  storagePath?: string;
+  publicUrl?: string;
+  cloudError?: string;
 }
 
 export interface CadastralMapRecord extends CadastralMapMeta {
@@ -45,6 +51,21 @@ const DB_NAME = 'tdp_cadastral_maps_db';
 const STORE_NAME = 'maps';
 const DB_VERSION = 1;
 const MAP_RECORD_ID = 'main_cadastral_map';
+const STORAGE_BUCKET = 'cadastral-maps';
+const CONFIG_KEY = 'cadastral_map_meta';
+
+const getEffectiveTenantUserId = async (): Promise<string | null> => {
+  const isGuest = localStorage.getItem('guest_mode') === 'true';
+  const guestTenantId = localStorage.getItem('guest_tenant_id');
+  if (isGuest && guestTenantId) {
+    return guestTenantId === 'b3c31146-3399-4add-b600-7f39f34a1bac'
+      ? 'b6986043-87f9-446b-b317-80476fa67a7e'
+      : guestTenantId;
+  }
+  const sessionId = await getSessionUserId();
+  if (sessionId) return sessionId;
+  return localStorage.getItem('supabase_user_id') || 'b6986043-87f9-446b-b317-80476fa67a7e';
+};
 
 const openMapDb = (): Promise<IDBDatabase> => {
   return new Promise((resolve, reject) => {
@@ -112,17 +133,22 @@ export const getCadastralMapMeta = async (): Promise<CadastralMapMeta | null> =>
     uploadedAt: rec.uploadedAt,
     entityCount: rec.entityCount,
     layerCount: rec.layerCount,
+    cloudSynced: rec.cloudSynced,
+    storagePath: rec.storagePath,
+    publicUrl: rec.publicUrl,
+    cloudError: rec.cloudError,
   };
 };
 
 export const deleteCadastralMap = async (): Promise<void> => {
+  const existing = await getCadastralMap();
+  // 1. Delete locally first
   const db = await openMapDb();
-  return new Promise((resolve, reject) => {
+  await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');
     tx.objectStore(STORE_NAME).delete(MAP_RECORD_ID);
     tx.oncomplete = () => {
       db.close();
-      window.dispatchEvent(new CustomEvent('cadastral-map-updated'));
       resolve();
     };
     tx.onerror = () => {
@@ -130,6 +156,23 @@ export const deleteCadastralMap = async (): Promise<void> => {
       reject(tx.error || new Error('Lỗi khi xóa bản đồ.'));
     };
   });
+
+  // 2. Also remove from Supabase Storage & app_config if connected
+  if (supabase) {
+    try {
+      const uId = await getEffectiveTenantUserId();
+      if (existing?.storagePath) {
+        await supabase.storage.from(STORAGE_BUCKET).remove([existing.storagePath]);
+      }
+      if (uId) {
+        await supabase.from('app_config').delete().eq('user_id', uId).eq('key', CONFIG_KEY);
+      }
+    } catch (err) {
+      console.warn('[CadastralMapDb] Cloud delete warning:', err);
+    }
+  }
+
+  window.dispatchEvent(new CustomEvent('cadastral-map-updated'));
 };
 
 /** Clean AutoCAD MTEXT formatting escapes like \H1x; \W0.85; \fArial; \P { } */
@@ -299,6 +342,200 @@ export const parseDwgBlobToCadData = async (
   }
 };
 
+/** Upload a local CadastralMapRecord to Supabase Storage + app_config so all other devices & phones can view it */
+export const uploadRecordToCloud = async (
+  record: CadastralMapRecord,
+  onProgress?: (status: string) => void
+): Promise<CadastralMapRecord> => {
+  if (!supabase) {
+    return { ...record, cloudSynced: false, cloudError: 'Chưa kết nối Supabase.' };
+  }
+  try {
+    const uId = await getEffectiveTenantUserId();
+    if (!uId) {
+      return { ...record, cloudSynced: false, cloudError: 'Chưa xác định tài khoản Tổ dân phố.' };
+    }
+
+    onProgress?.('Đang đồng bộ file bản đồ lên đám mây (Supabase Storage)...');
+    const ext = (record.fileName.split('.').pop() || 'bin').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const storagePath = `${uId}/cadastral_map.${ext}`;
+
+    const { error: uploadErr } = await supabase.storage
+      .from(STORAGE_BUCKET)
+      .upload(storagePath, record.originalBlob, {
+        upsert: true,
+        contentType: record.originalBlob.type || 'application/octet-stream',
+      });
+
+    if (uploadErr) {
+      console.warn('[CadastralMapDb] Supabase Storage upload error:', uploadErr);
+      const hint = uploadErr.message?.toLowerCase().includes('bucket') || uploadErr.message?.toLowerCase().includes('not found')
+        ? 'Chưa tạo kho lưu trữ cadastral-maps trên Supabase (hãy chạy file SQL supabase_migration_cadastral_storage.sql).'
+        : uploadErr.message;
+      const updatedErr: CadastralMapRecord = { ...record, cloudSynced: false, cloudError: hint };
+      await putRecord(updatedErr);
+      return updatedErr;
+    }
+
+    const { data: urlData } = supabase.storage.from(STORAGE_BUCKET).getPublicUrl(storagePath);
+    const publicUrl = urlData?.publicUrl || '';
+
+    const metaPayload = {
+      fileName: record.fileName,
+      fileType: record.fileType,
+      fileSize: record.fileSize,
+      uploadedAt: record.uploadedAt,
+      entityCount: record.entityCount,
+      layerCount: record.layerCount,
+      storagePath,
+      publicUrl,
+    };
+
+    const { error: cfgErr } = await supabase.from('app_config').upsert({
+      user_id: uId,
+      key: CONFIG_KEY,
+      value: JSON.stringify(metaPayload),
+      updated_at: new Date().toISOString(),
+    });
+
+    if (cfgErr) {
+      console.warn('[CadastralMapDb] app_config save error:', cfgErr);
+    }
+
+    const syncedRecord: CadastralMapRecord = {
+      ...record,
+      cloudSynced: true,
+      storagePath,
+      publicUrl,
+      cloudError: undefined,
+    };
+    await putRecord(syncedRecord);
+    window.dispatchEvent(new CustomEvent('cadastral-map-updated'));
+    return syncedRecord;
+  } catch (err: any) {
+    console.warn('[CadastralMapDb] Cloud sync failed:', err);
+    const updatedErr: CadastralMapRecord = {
+      ...record,
+      cloudSynced: false,
+      cloudError: err?.message || 'Lỗi đồng bộ đám mây.',
+    };
+    await putRecord(updatedErr);
+    return updatedErr;
+  }
+};
+
+/** Push the already-saved local map to Supabase Storage in 1 click */
+export const syncCurrentLocalMapToCloud = async (
+  onProgress?: (status: string) => void
+): Promise<CadastralMapMeta | null> => {
+  const rec = await getCadastralMap();
+  if (!rec) return null;
+  const updated = await uploadRecordToCloud(rec, onProgress);
+  return {
+    id: updated.id,
+    fileName: updated.fileName,
+    fileType: updated.fileType,
+    fileSize: updated.fileSize,
+    uploadedAt: updated.uploadedAt,
+    entityCount: updated.entityCount,
+    layerCount: updated.layerCount,
+    cloudSynced: updated.cloudSynced,
+    storagePath: updated.storagePath,
+    publicUrl: updated.publicUrl,
+    cloudError: updated.cloudError,
+  };
+};
+
+/** Check Supabase cloud for a cadastral map and download/cache it locally if missing or newer */
+export const syncCadastralMapFromCloud = async (
+  onProgress?: (status: string) => void
+): Promise<CadastralMapRecord | null> => {
+  const localRec = await getCadastralMap();
+  if (!supabase) return localRec;
+
+  try {
+    const uId = await getEffectiveTenantUserId();
+    if (!uId) return localRec;
+
+    const { data, error } = await supabase
+      .from('app_config')
+      .select('value')
+      .eq('user_id', uId)
+      .eq('key', CONFIG_KEY)
+      .maybeSingle();
+
+    if (error || !data?.value) return localRec;
+
+    const cloudMeta = JSON.parse(data.value) as {
+      fileName: string;
+      fileType: 'dwg' | 'pdf' | 'image';
+      fileSize: number;
+      uploadedAt: string;
+      entityCount?: number;
+      layerCount?: number;
+      storagePath: string;
+      publicUrl: string;
+    };
+
+    if (!cloudMeta?.publicUrl) return localRec;
+
+    // If local already matches cloud uploadedAt and has cadData (for dwg), no need to re-download
+    if (
+      localRec &&
+      localRec.uploadedAt === cloudMeta.uploadedAt &&
+      (localRec.fileType !== 'dwg' || Boolean(localRec.cadData))
+    ) {
+      if (!localRec.cloudSynced) {
+        const marked = { ...localRec, cloudSynced: true, storagePath: cloudMeta.storagePath, publicUrl: cloudMeta.publicUrl, cloudError: undefined };
+        await putRecord(marked);
+        return marked;
+      }
+      return localRec;
+    }
+
+    onProgress?.(`Đang tải bản đồ "${cloudMeta.fileName}" từ đám mây...`);
+    const cacheBustUrl = `${cloudMeta.publicUrl}${cloudMeta.publicUrl.includes('?') ? '&' : '?'}t=${encodeURIComponent(cloudMeta.uploadedAt)}`;
+    const resp = await fetch(cacheBustUrl);
+    if (!resp.ok) {
+      throw new Error(`Không tải được bản đồ từ đám mây (HTTP ${resp.status}).`);
+    }
+    const blob = await resp.blob();
+
+    let cadData: CadGeometryData | undefined;
+    let entityCount = cloudMeta.entityCount;
+    let layerCount = cloudMeta.layerCount;
+
+    if (cloudMeta.fileType === 'dwg') {
+      const parsed = await parseDwgBlobToCadData(blob, onProgress);
+      cadData = parsed.cadData;
+      entityCount = parsed.entityCount;
+      layerCount = parsed.layerCount;
+    }
+
+    const syncedRecord: CadastralMapRecord = {
+      id: MAP_RECORD_ID,
+      fileName: cloudMeta.fileName,
+      fileType: cloudMeta.fileType,
+      fileSize: cloudMeta.fileSize || blob.size,
+      uploadedAt: cloudMeta.uploadedAt,
+      entityCount,
+      layerCount,
+      originalBlob: blob,
+      cadData,
+      cloudSynced: true,
+      storagePath: cloudMeta.storagePath,
+      publicUrl: cloudMeta.publicUrl,
+      cloudError: undefined,
+    };
+
+    await putRecord(syncedRecord);
+    return syncedRecord;
+  } catch (err) {
+    console.warn('[CadastralMapDb] syncCadastralMapFromCloud warning:', err);
+    return localRec;
+  }
+};
+
 /** Upgrade a legacy SVG-only DWG record in IndexedDB to fast Canvas cadData automatically */
 export const ensureCadDataForRecord = async (
   record: CadastralMapRecord,
@@ -342,8 +579,8 @@ export const processAndSaveCadastralMap = async (
     layerCount = parsed.layerCount;
   }
 
-  onProgress?.('Đang lưu bản đồ vào bộ nhớ phần mềm...');
-  const record: CadastralMapRecord = {
+  onProgress?.('Đang lưu bản đồ vào bộ nhớ máy...');
+  const localRecord: CadastralMapRecord = {
     id: MAP_RECORD_ID,
     fileName: file.name,
     fileType: isDwg ? 'dwg' : isPdf ? 'pdf' : 'image',
@@ -353,19 +590,27 @@ export const processAndSaveCadastralMap = async (
     cadData,
     entityCount,
     layerCount,
+    cloudSynced: false,
   };
 
-  await putRecord(record);
+  await putRecord(localRecord);
+
+  // Automatically sync to Supabase Storage so phones & other PCs can view it immediately
+  const finalRecord = await uploadRecordToCloud(localRecord, onProgress);
   window.dispatchEvent(new CustomEvent('cadastral-map-updated'));
 
   return {
-    id: record.id,
-    fileName: record.fileName,
-    fileType: record.fileType,
-    fileSize: record.fileSize,
-    uploadedAt: record.uploadedAt,
-    entityCount: record.entityCount,
-    layerCount: record.layerCount,
+    id: finalRecord.id,
+    fileName: finalRecord.fileName,
+    fileType: finalRecord.fileType,
+    fileSize: finalRecord.fileSize,
+    uploadedAt: finalRecord.uploadedAt,
+    entityCount: finalRecord.entityCount,
+    layerCount: finalRecord.layerCount,
+    cloudSynced: finalRecord.cloudSynced,
+    storagePath: finalRecord.storagePath,
+    publicUrl: finalRecord.publicUrl,
+    cloudError: finalRecord.cloudError,
   };
 };
 
