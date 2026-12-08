@@ -836,22 +836,25 @@ export const db = {
             }
           );
           if (allData.length > 0) {
-            // Merge local fallback for income_level / estimated_income / gift_history / is_away_household if DB migrations haven't run yet
+            // Merge local fallback for optional newly-added columns if DB migrations haven't run yet
             const incomeFallback = getStorageItem<Record<string, { income_level?: Household['income_level']; estimated_income?: number }>>('household_income_fallback', {});
             const giftFallback = getStorageItem<Record<string, Household['gift_history']>>('household_gift_fallback', {});
             const awayFallback = getStorageItem<Record<string, { is_away_household?: boolean; away_note?: string }>>('household_away_fallback', {});
+            const agriFallback = getStorageItem<Record<string, Household['agri_data']>>('household_agri_fallback', {});
             const mergedData = allData.map(h => {
               const fb = incomeFallback[h.id];
               const gFb = giftFallback[h.id];
               const aFb = awayFallback[h.id];
-              if (!fb && !gFb && !aFb) return h;
+              const agFb = agriFallback[h.id];
+              if (!fb && !gFb && !aFb && !agFb) return h;
               return {
                 ...h,
                 income_level: h.income_level ?? fb?.income_level,
                 estimated_income: h.estimated_income ?? fb?.estimated_income,
                 gift_history: Array.isArray(h.gift_history) ? h.gift_history : (gFb ?? h.gift_history),
                 is_away_household: typeof h.is_away_household === 'boolean' ? h.is_away_household : (aFb?.is_away_household ?? h.is_away_household),
-                away_note: h.away_note ?? aFb?.away_note
+                away_note: h.away_note ?? aFb?.away_note,
+                agri_data: h.agri_data ?? agFb
               };
             });
             await appCache.set(cacheKey, mergedData);
@@ -917,12 +920,27 @@ export const db = {
             };
             setStorageItem('household_away_fallback', awayFallback);
           }
+          if (fullHousehold.agri_data !== undefined) {
+            const agriFallback = getStorageItem<Record<string, Household['agri_data']>>('household_agri_fallback', {});
+            agriFallback[fullHousehold.id] = fullHousehold.agri_data;
+            setStorageItem('household_agri_fallback', agriFallback);
+          }
 
-          // Bước 0: Chỉ bỏ 2 cột vắng mặt cả hộ (giữ nguyên quà tặng, thu nhập, liệt sỹ)
-          const { is_away_household: _iah, away_note: _an, ...withoutAwayPayload } = payload as any;
-          const retryAway = await supabase.from('households').upsert(withoutAwayPayload).select().single();
-          let savedRow = retryAway.data;
-          let retryError = retryAway.error;
+          // Bước -1: Chỉ bỏ cột agri_data (giữ nguyên vắng mặt, quà tặng, thu nhập, liệt sỹ)
+          const { agri_data: _ag, ...withoutAgriPayload } = payload as any;
+          const retryAgri = await supabase.from('households').upsert(withoutAgriPayload).select().single();
+          let savedRow = retryAgri.data;
+          let retryError = retryAgri.error;
+
+          // Bước 0: Nếu vẫn lỗi thiếu cột, bỏ tiếp 2 cột vắng mặt cả hộ
+          let withoutAwayPayload = withoutAgriPayload;
+          if (retryError && isMissingColumnErr(retryError)) {
+            const { is_away_household: _iah, away_note: _an, ...rest } = withoutAgriPayload;
+            withoutAwayPayload = rest;
+            const retryAway = await supabase.from('households').upsert(withoutAwayPayload).select().single();
+            savedRow = retryAway.data;
+            retryError = retryAway.error;
+          }
 
           // Bước 1: Nếu vẫn lỗi thiếu cột, bỏ tiếp cột gift_history
           let withoutGiftPayload = withoutAwayPayload;
@@ -965,7 +983,8 @@ export const db = {
               estimated_income: savedRow.estimated_income ?? fullHousehold.estimated_income,
               gift_history: Array.isArray(savedRow.gift_history) ? savedRow.gift_history : fullHousehold.gift_history,
               is_away_household: typeof savedRow.is_away_household === 'boolean' ? savedRow.is_away_household : fullHousehold.is_away_household,
-              away_note: savedRow.away_note ?? fullHousehold.away_note
+              away_note: savedRow.away_note ?? fullHousehold.away_note,
+              agri_data: savedRow.agri_data ?? fullHousehold.agri_data
             };
             const households = getStorageItem<Household[]>('households', seedHouseholds);
             const index = households.findIndex(h => h.id === household.id);
@@ -1057,7 +1076,7 @@ export const db = {
             error.message?.toLowerCase().includes('schema cache');
           if (isMissingCol) {
             const safeChunk = chunk.map((item: any) => {
-              const { income_level: _il, estimated_income: _ei, gift_history: _gh, is_away_household: _iah, away_note: _an, ...rest } = item;
+              const { income_level: _il, estimated_income: _ei, gift_history: _gh, is_away_household: _iah, away_note: _an, agri_data: _ag, ...rest } = item;
               return rest;
             });
             const { error: error2 } = await supabase.from('households').upsert(safeChunk);

@@ -19,6 +19,26 @@ export interface GiftRecord {
   note?: string;      // Ghi chú chi tiết (VD: 10kg gạo + 300k)
 }
 
+export interface HouseholdAgriData {
+  // 1. Trồng trọt (lúa / hoa màu)
+  rice_area_sao?: number;          // Diện tích lúa (sào)
+  crop_area_sao?: number;          // Diện tích hoa màu / rau (sào)
+  crop_types?: string;             // Loại cây trồng chính
+  // 2. Chăn nuôi
+  cattle_count?: number;           // Trâu, bò (con)
+  pig_count?: number;              // Lợn (con)
+  poultry_count?: number;          // Gia cầm: gà, vịt, ngan... (con)
+  livestock_vaccinated?: boolean;  // Đã tiêm phòng định kỳ
+  // 3. Thủy sản / Nghề biển
+  aquaculture_area_sao?: number;   // Diện tích ao/đầm nuôi trồng thủy sản (sào)
+  aquaculture_species?: string;    // Đối tượng nuôi (tôm, cá, ngao...)
+  boat_count?: number;             // Số tàu / thuyền / bè mảng khai thác biển
+  fishing_job?: string;            // Nghề biển chính (đánh bắt gần bờ, lưới rê, hậu cần...)
+  // Chung
+  note?: string;                   // Ghi chú (máy móc, thiệt hại thiên tai...)
+  updated_at?: string;
+}
+
 export interface Household {
   id: string;
   household_number: string; // Số sổ hộ khẩu (nếu còn dùng) hoặc mã định danh hộ
@@ -33,6 +53,7 @@ export interface Household {
   gift_history?: GiftRecord[];       // Lịch sử nhận quà theo năm (tự động đếm số lần trong năm)
   is_away_household?: boolean;       // Hộ có nhà tại địa phương nhưng cả nhà đi làm ăn xa (vắng mặt)
   away_note?: string;                // Ghi chú nơi đi làm ăn xa / liên hệ (tùy chọn)
+  agri_data?: HouseholdAgriData;     // Số liệu sản xuất Nông - Ngư nghiệp (lúa/hoa màu, chăn nuôi, thủy sản/nghề biển)
   fire_safety_group?: string; // Tổ liên gia an toàn PCCC
   self_management_group?: string; // Tổ tự quản
   status?: 'active' | 'moved_out';

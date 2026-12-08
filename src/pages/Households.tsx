@@ -776,6 +776,7 @@ const Households = () => {
         gift_history: editingHousehold?.gift_history,
         is_away_household: isAwayHousehold,
         away_note: isAwayHousehold ? (awayNote.trim() || undefined) : undefined,
+        agri_data: editingHousehold?.agri_data,
         fire_safety_group: fireSafetyGroup || undefined,
         self_management_group: selfManagementGroup || undefined,
         // Thông tin liệt sỹ 27/07
