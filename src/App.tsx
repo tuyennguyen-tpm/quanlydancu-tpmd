@@ -33,6 +33,7 @@ import WardDocuments from './pages/WardDocuments';
 import InvitationTemplates from './pages/InvitationTemplates';
 import HealthCare from './pages/HealthCare';
 import { VirtualAssistant } from './components/VirtualAssistant';
+import { CadastralMapUploader } from './components/CadastralMapUploader';
 import { MobileHomeLauncher, MobileBottomNav, PUBLIC_SERVICE_PORTAL_URL } from './components/MobileHomeLauncher';
 import { speakVietnamese, getTingChimeDataUrl } from './utils/tts';
 import { 
@@ -5669,6 +5670,16 @@ const App = () => {
                   </div>
                 </div>
               )}
+
+              {/* ─── Bản đồ địa chính / Quy hoạch (.dwg / .pdf / ảnh) ─── */}
+              <CadastralMapUploader
+                onOpenViewer={() => {
+                  setSettingsOpen(false);
+                  sessionStorage.setItem('open_cadastral_map_tab', 'true');
+                  setActiveTab('map');
+                  window.dispatchEvent(new CustomEvent('open-cadastral-map-tab'));
+                }}
+              />
 
               {/* ─── Phần 3: Nguy hiểm ─── */}
               <div style={{ display: 'flex', gap: '10px', marginTop: '16px', flexDirection: 'column' }}>

@@ -21,6 +21,7 @@ import { db } from '../services/db';
 import { showToast } from '../utils/toast';
 import type { Household, Resident } from '../types';
 import { parseCoordinatesFromText, type ParsedCoordinates } from '../utils/geoUtils';
+import { CadastralMapViewer } from '../components/CadastralMapViewer';
 
 // Fix for default marker icons in Leaflet with Vite
 import markerIcon from 'leaflet/dist/images/marker-icon.png';
@@ -472,6 +473,22 @@ const InteractiveMapView = React.memo(({
 const CitizenMap = () => {
   const [currentRole, setCurrentRole] = useState(localStorage.getItem('current_role') || 'demo');
   const isGuest = localStorage.getItem('guest_mode') === 'true' || (currentRole !== 'to_truong' && currentRole !== 'admin');
+  const [mapViewMode, setMapViewMode] = useState<'gis' | 'cadastral'>(() => {
+    if (sessionStorage.getItem('open_cadastral_map_tab') === 'true') {
+      sessionStorage.removeItem('open_cadastral_map_tab');
+      return 'cadastral';
+    }
+    return 'gis';
+  });
+
+  useEffect(() => {
+    const onOpenCadastral = () => {
+      sessionStorage.removeItem('open_cadastral_map_tab');
+      setMapViewMode('cadastral');
+    };
+    window.addEventListener('open-cadastral-map-tab', onOpenCadastral);
+    return () => window.removeEventListener('open-cadastral-map-tab', onOpenCadastral);
+  }, []);
 
   useEffect(() => {
     const handleRoleChange = (e: Event) => {
@@ -986,25 +1003,69 @@ const CitizenMap = () => {
           </div>
         </div>
 
-        {/* Thống kê nhanh số hộ đã ghim */}
-        <div style={{
-          display: 'flex', alignItems: 'center', gap: '12px',
-          background: '#f8fafc', padding: '6px 14px', borderRadius: '10px',
-          border: '1px solid #e2e8f0', fontSize: '0.82rem', color: '#475569'
-        }}>
-          <div>
-            Đã ghim vị trí: <strong style={{ color: '#2563eb' }}>{pinnedCount}</strong> / {households.length} hộ
+        {/* Chuyển đổi chế độ Bản đồ số / Bản đồ địa chính (CAD) + Thống kê nhanh */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: '4px', background: '#f1f5f9', padding: '4px', borderRadius: '10px', border: '1px solid #cbd5e1' }}>
+            <button
+              type="button"
+              onClick={() => setMapViewMode('gis')}
+              style={{
+                padding: '6px 12px',
+                borderRadius: '7px',
+                border: 'none',
+                background: mapViewMode === 'gis' ? '#2563eb' : 'transparent',
+                color: mapViewMode === 'gis' ? '#ffffff' : '#334155',
+                fontWeight: 700,
+                fontSize: '0.8rem',
+                cursor: 'pointer'
+              }}
+            >
+              🗺️ Bản đồ số hộ dân
+            </button>
+            <button
+              type="button"
+              onClick={() => setMapViewMode('cadastral')}
+              style={{
+                padding: '6px 12px',
+                borderRadius: '7px',
+                border: 'none',
+                background: mapViewMode === 'cadastral' ? '#0284c7' : 'transparent',
+                color: mapViewMode === 'cadastral' ? '#ffffff' : '#334155',
+                fontWeight: 700,
+                fontSize: '0.8rem',
+                cursor: 'pointer'
+              }}
+            >
+              📐 Bản đồ địa chính (CAD)
+            </button>
           </div>
-          <div style={{
-            width: '80px', height: '6px', background: '#e2e8f0', borderRadius: '4px', overflow: 'hidden'
-          }}>
+
+          {mapViewMode === 'gis' && (
             <div style={{
-              width: `${households.length > 0 ? (pinnedCount / households.length) * 100 : 0}%`,
-              height: '100%', background: '#2563eb', borderRadius: '4px'
-            }} />
-          </div>
+              display: 'flex', alignItems: 'center', gap: '12px',
+              background: '#f8fafc', padding: '6px 14px', borderRadius: '10px',
+              border: '1px solid #e2e8f0', fontSize: '0.82rem', color: '#475569'
+            }}>
+              <div>
+                Đã ghim vị trí: <strong style={{ color: '#2563eb' }}>{pinnedCount}</strong> / {households.length} hộ
+              </div>
+              <div style={{
+                width: '80px', height: '6px', background: '#e2e8f0', borderRadius: '4px', overflow: 'hidden'
+              }}>
+                <div style={{
+                  width: `${households.length > 0 ? (pinnedCount / households.length) * 100 : 0}%`,
+                  height: '100%', background: '#2563eb', borderRadius: '4px'
+                }} />
+              </div>
+            </div>
+          )}
         </div>
       </div>
+
+      {mapViewMode === 'cadastral' ? (
+        <CadastralMapViewer isGuest={isGuest} />
+      ) : (
+      <>
 
       {/* Thanh công cụ định vị GPS thực địa & Dán link Zalo / Google Maps */}
       <div style={{
@@ -2027,6 +2088,8 @@ const CitizenMap = () => {
             </div>
           </div>
         </div>
+      )}
+      </>
       )}
 
       <style>{`
