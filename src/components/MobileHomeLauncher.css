@@ -1003,4 +1003,209 @@
     font-size: 0.82rem !important;
     white-space: nowrap;
   }
+
+  /* =====================================================================
+     NÂNG CẤP CHUYÊN NGHIỆP TOÀN DIỆN CÁC MÀN HÌNH CON TRÊN ĐIỆN THOẠI
+     (Dashboard, Hộ dân, Bản đồ & CAD, Hội đoàn thể, Tài chính, Y tế...)
+     ===================================================================== */
+
+  /* 1. Khử padding kép cho các trang có inline padding: 20px / 24px */
+  .ths-mobile-subpage-area > div[style*="padding: 20px"],
+  .ths-mobile-subpage-area > .dash-content {
+    padding: 0 !important;
+  }
+
+  /* 2. Đảm bảo MỌI bảng dữ liệu (kể cả không có class wrapper) đều cuộn ngang mượt */
+  .ths-mobile-subpage-area div:has(> table) {
+    width: 100% !important;
+    max-width: 100% !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch;
+    border-radius: 14px !important;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+  }
+
+  /* 3. Khử các ô input / wrapper bị cố định chiều rộng ngang (215px, 260px, 280px, 300px) */
+  .ths-mobile-subpage-area input[style*="width: 2"],
+  .ths-mobile-subpage-area input[style*="width: 3"],
+  .ths-mobile-subpage-area div[style*="width: 280px"],
+  .ths-mobile-subpage-area div[style*="width: 260px"],
+  .ths-mobile-subpage-area div[style*="width: 300px"] {
+    width: 100% !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+  }
+
+  /* 4. Bộ lọc dropdown trong filter-bar xếp đều thành lưới 2 cột gọn gàng, không lởm chởm */
+  .ths-mobile-subpage-area .filter-bar select,
+  .ths-mobile-subpage-area .filter-section select {
+    min-width: 0 !important;
+    width: 100% !important;
+    min-height: 38px !important;
+    border-radius: 10px !important;
+    font-size: 0.84rem !important;
+  }
+
+  .ths-mobile-subpage-area .filter-bar > div:last-child > div:has(> select) {
+    flex: 1 1 calc(50% - 4px) !important;
+    min-width: calc(50% - 4px) !important;
+    box-sizing: border-box;
+  }
+
+  .ths-mobile-subpage-area .filter-bar > div:last-child > button {
+    flex: 1 1 auto !important;
+    justify-content: center !important;
+    min-height: 36px;
+  }
+
+  /* 5. Trang Tổng quan (Dashboard) gọn đẹp chuẩn app di động */
+  .ths-mobile-subpage-area .dash-greeting-banner {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    padding: 14px 16px !important;
+    gap: 10px !important;
+    border-radius: 16px !important;
+    margin-bottom: 12px !important;
+  }
+
+  .ths-mobile-subpage-area .dash-greeting-title {
+    font-size: 1.15rem !important;
+  }
+
+  .ths-mobile-subpage-area .dash-greeting-clock {
+    width: 100% !important;
+    display: flex !important;
+    align-items: baseline !important;
+    justify-content: space-between !important;
+    text-align: left !important;
+    padding-top: 8px;
+    border-top: 1px dashed rgba(59, 130, 246, 0.25);
+  }
+
+  .ths-mobile-subpage-area .dash-greeting-time {
+    font-size: 1.35rem !important;
+  }
+
+  .ths-mobile-subpage-area .dash-actions-bar {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 8px !important;
+  }
+
+  .ths-mobile-subpage-area .dash-actions-btns {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+
+  .ths-mobile-subpage-area .dash-actions-btns > button {
+    width: 100% !important;
+    min-height: 38px;
+  }
+
+  .ths-mobile-subpage-area .stats-grid {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+    margin-bottom: 12px !important;
+  }
+
+  .ths-mobile-subpage-area .stat-card {
+    padding: 12px !important;
+    border-radius: 14px !important;
+    min-width: 0 !important;
+  }
+
+  .ths-mobile-subpage-area .stat-card .value {
+    font-size: 1.25rem !important;
+  }
+
+  .ths-mobile-subpage-area .dash-grid,
+  .ths-mobile-subpage-area .dash-grid-3 {
+    display: grid !important;
+    grid-template-columns: 1fr !important;
+    gap: 12px !important;
+    margin-bottom: 12px !important;
+  }
+
+  .ths-mobile-subpage-area .card-gov-header {
+    padding: 12px 14px !important;
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+  }
+
+  .ths-mobile-subpage-area .card-gov-body {
+    padding: 12px 14px !important;
+  }
+
+  .ths-mobile-subpage-area .donut-area {
+    flex-direction: column !important;
+    align-items: center !important;
+    gap: 14px !important;
+  }
+
+  .ths-mobile-subpage-area .donut-legend {
+    width: 100% !important;
+  }
+
+  /* 6. Trang Bản đồ số dân cư & Bản đồ địa chính (CAD) trên điện thoại */
+  .ths-mobile-subpage-area .map-header {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 16px;
+    padding: 14px !important;
+    margin-bottom: 12px !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 10px !important;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+  }
+
+  .ths-mobile-subpage-area .map-header h1 {
+    font-size: 1.12rem !important;
+  }
+
+  .ths-mobile-subpage-area .map-header > div:last-child {
+    width: 100% !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+  }
+
+  .ths-mobile-subpage-area .map-header > div:last-child > div:first-child {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    width: 100% !important;
+    box-sizing: border-box;
+  }
+
+  .ths-mobile-subpage-area .map-header > div:last-child > div:first-child > button {
+    width: 100% !important;
+    text-align: center !important;
+    padding: 8px 6px !important;
+    font-size: 0.78rem !important;
+  }
+
+  /* 7. Thẻ Hộ gia đình trên mobile gọn gàng, đều tay */
+  .ths-mobile-subpage-area .household-card .card-top {
+    align-items: center !important;
+  }
+
+  .ths-mobile-subpage-area .household-card .card-footer {
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+    padding-top: 10px !important;
+  }
+
+  .ths-mobile-subpage-area .household-quick-actions {
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+  }
+
+  /* 8. Các nút & ô nhập chuẩn cảm ứng di động */
+  .ths-mobile-subpage-area input:not([type="checkbox"]):not([type="radio"]),
+  .ths-mobile-subpage-area select,
+  .ths-mobile-subpage-area textarea {
+    font-size: 14px !important;
+    box-sizing: border-box;
+  }
 }
