@@ -23,6 +23,7 @@ import {
   RefreshCw
 } from 'lucide-react';
 import { Calculator3DModal } from '../components/Calculator3DModal';
+import { FilterToggleButton, FilterDropdownPanel } from '../components/ToolbarDropdowns';
 import { db, generateUUID } from '../services/db';
 import { showToast } from '../utils/toast';
 import { calculateExactAge, formatDateVN, autoFormatDateInput } from '../utils/dateUtils';
@@ -141,6 +142,7 @@ const Finance = ({ initialType = 'all' }: FinanceProps) => {
 
   const [records, setRecords] = useState<FinancialRecord[]>([]);
   const [activeType, setActiveType] = useState<'all' | 'income' | 'expense' | 'sponsor'>(initialType);
+  const [showFinanceFilters, setShowFinanceFilters] = useState<boolean>(false);
 
   useEffect(() => {
     if (initialType) {
@@ -5622,94 +5624,92 @@ const Finance = ({ initialType = 'all' }: FinanceProps) => {
             </div>
           </div>
 
-          <div className="content-filters" style={{ flexWrap: 'wrap', gap: '12px' }}>
-            <div className="filter-tabs">
-              <button className={`tab ${activeType === 'all' ? 'active' : ''}`} onClick={() => setActiveType('all')}>Tất cả</button>
-              <button className={`tab ${activeType === 'income' ? 'active' : ''}`} onClick={() => setActiveType('income')}>Khoản thu</button>
-              <button className={`tab ${activeType === 'expense' ? 'active' : ''}`} onClick={() => setActiveType('expense')}>Khoản chi</button>
-              <button 
-                className={`tab ${activeType === 'sponsor' ? 'active' : ''}`} 
-                onClick={() => setActiveType('sponsor')}
-                style={{
-                  color: activeType === 'sponsor' ? '#fff' : '#15803d',
-                  backgroundColor: activeType === 'sponsor' ? '#16a34a' : '#f0fdf4',
-                  borderColor: '#86efac',
-                  fontWeight: '600',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px'
-                }}
-              >
-                🎁 Người dân / Mạnh thường quân
-              </button>
-            </div>
-            
-            {/* Bộ lọc theo người lập phiếu */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', backgroundColor: 'var(--bg-card)', padding: '4px 10px', borderRadius: '10px', border: '1px solid var(--border)' }}>
-              <span style={{ fontSize: '0.82rem', fontWeight: '600', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                👤 Người lập:
-              </span>
-              <select 
-                value={recordedByFilter}
-                onChange={(e) => setRecordedByFilter(e.target.value)}
-                style={{
-                  padding: '5px 10px',
-                  borderRadius: '8px',
-                  border: '1px solid var(--border)',
-                  background: 'var(--bg-main)',
-                  color: recordedByFilter !== 'all' ? '#1d4ed8' : 'var(--text-main)',
-                  fontSize: '0.83rem',
-                  fontWeight: recordedByFilter !== 'all' ? '700' : '600',
-                  cursor: 'pointer',
-                  outline: 'none'
-                }}
-              >
-                <option value="all">Tất cả người lập</option>
-                {recordedByOptions.map(name => (
-                  <option key={name} value={name}>{name}</option>
-                ))}
-              </select>
-            </div>
-
-            {/* Bộ lọc theo Người nhận / Nộp tiền */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', backgroundColor: 'var(--bg-card)', padding: '4px 10px', borderRadius: '10px', border: '1px solid var(--border)' }}>
-              <span style={{ fontSize: '0.82rem', fontWeight: '600', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                🤝 Người nhận / nộp:
-              </span>
-              <select 
-                value={payerFilter}
-                onChange={(e) => setPayerFilter(e.target.value)}
-                style={{
-                  padding: '5px 10px',
-                  borderRadius: '8px',
-                  border: '1px solid var(--border)',
-                  background: 'var(--bg-main)',
-                  color: payerFilter !== 'all' ? '#059669' : 'var(--text-main)',
-                  fontSize: '0.83rem',
-                  fontWeight: payerFilter !== 'all' ? '700' : '600',
-                  cursor: 'pointer',
-                  outline: 'none'
-                }}
-              >
-                <option value="all">Tất cả người nhận / nộp</option>
-                {payerOptions.map(name => (
-                  <option key={name} value={name}>{name}</option>
-                ))}
-              </select>
-            </div>
-
-            <div className="search-and-date">
-                <div className="search-mini">
-                  <Search size={16} />
+          <div className="content-filters" style={{ flexDirection: 'column', alignItems: 'stretch', gap: '10px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', width: '100%' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', flex: '1 1 280px', minWidth: 0 }}>
+                <div className="search-mini" style={{ flex: '1 1 220px', minWidth: 0, maxWidth: '360px' }}>
+                  <Search size={16} style={{ flexShrink: 0 }} />
                   <input 
                     type="text" 
                     placeholder="Tìm nội dung, danh mục, người..." 
                     value={searchInput}
                     onChange={(e) => setSearchInput(e.target.value)}
+                    style={{ minWidth: 0, width: '100%' }}
                   />
                 </div>
-                <button className="date-filter"><Calendar size={16} /> Tháng {new Date().getMonth() + 1}/{new Date().getFullYear()}</button>
+                {(() => {
+                  const activeCount =
+                    (activeType !== 'all' ? 1 : 0) +
+                    (recordedByFilter !== 'all' ? 1 : 0) +
+                    (payerFilter !== 'all' ? 1 : 0);
+                  return (
+                    <FilterToggleButton
+                      isOpen={showFinanceFilters}
+                      activeCount={activeCount}
+                      onToggle={() => setShowFinanceFilters(v => !v)}
+                      onReset={() => {
+                        setActiveType('all');
+                        setRecordedByFilter('all');
+                        setPayerFilter('all');
+                      }}
+                    />
+                  );
+                })()}
+              </div>
+              <button className="date-filter" style={{ flexShrink: 0 }}><Calendar size={16} /> Tháng {new Date().getMonth() + 1}/{new Date().getFullYear()}</button>
             </div>
+
+            {showFinanceFilters && (
+              <FilterDropdownPanel>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>
+                    💰 Loại giao dịch
+                  </label>
+                  <select
+                    value={activeType}
+                    onChange={(e) => setActiveType(e.target.value as any)}
+                    style={{ width: '100%', padding: '7px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', fontSize: '0.84rem', fontWeight: activeType !== 'all' ? 700 : 500 }}
+                  >
+                    <option value="all">Tất cả giao dịch</option>
+                    <option value="income">Khoản thu</option>
+                    <option value="expense">Khoản chi</option>
+                    <option value="sponsor">🎁 Người dân / Mạnh thường quân</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>
+                    👤 Người lập phiếu
+                  </label>
+                  <select
+                    value={recordedByFilter}
+                    onChange={(e) => setRecordedByFilter(e.target.value)}
+                    style={{ width: '100%', padding: '7px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', fontSize: '0.84rem', fontWeight: recordedByFilter !== 'all' ? 700 : 500 }}
+                  >
+                    <option value="all">Tất cả người lập</option>
+                    {recordedByOptions.map(name => (
+                      <option key={name} value={name}>{name}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>
+                    🤝 Người nhận / Nộp tiền
+                  </label>
+                  <select
+                    value={payerFilter}
+                    onChange={(e) => setPayerFilter(e.target.value)}
+                    style={{ width: '100%', padding: '7px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', fontSize: '0.84rem', fontWeight: payerFilter !== 'all' ? 700 : 500 }}
+                  >
+                    <option value="all">Tất cả người nhận / nộp</option>
+                    {payerOptions.map(name => (
+                      <option key={name} value={name}>{name}</option>
+                    ))}
+                  </select>
+                </div>
+              </FilterDropdownPanel>
+            )}
           </div>
 
           {/* Banner Thống kê riêng theo bộ lọc Người Lập / Người Nhận */}

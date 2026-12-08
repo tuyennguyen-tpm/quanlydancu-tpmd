@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useMemo } from 'react';
 import { db } from '../services/db';
 import type { Resident, Household } from '../types';
 import ExcelJS from 'exceljs';
+import { ExportDropdownButton } from '../components/ToolbarDropdowns';
 import { FileUp, FileDown, Printer, UserPlus, X, Search } from 'lucide-react';
 import { formatDateVN } from '../utils/dateUtils';
 
@@ -917,27 +918,12 @@ const CCBElderly = ({ type = 'both' }: CCBElderlyProps) => {
           />
           
           {canPrintExport && (
-            <>
-              <button 
-                onClick={handleExportExcel} 
-                style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '8px 14px', borderRadius: '8px', fontSize: '12.5px', fontWeight: '600', cursor: 'pointer', background: '#ecfeff', border: '1px solid #c5f2f7', color: '#0891b2', transition: 'all 0.15s ease' }}
-                onMouseOver={(e) => { e.currentTarget.style.background = '#cffafe'; e.currentTarget.style.transform = 'translateY(-1px)'; }}
-                onMouseOut={(e) => { e.currentTarget.style.background = '#ecfeff'; e.currentTarget.style.transform = 'none'; }}
-              >
-                <FileDown size={16} />
-                Xuất Excel/CSV
-              </button>
-
-              <button 
-                onClick={handlePrint} 
-                style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '8px 14px', borderRadius: '8px', fontSize: '12.5px', fontWeight: '600', cursor: 'pointer', background: '#f5f3ff', border: '1px solid #ddd6fe', color: '#5b21b6', transition: 'all 0.15s ease' }}
-                onMouseOver={(e) => { e.currentTarget.style.background = '#ede9fe'; e.currentTarget.style.transform = 'translateY(-1px)'; }}
-                onMouseOut={(e) => { e.currentTarget.style.background = '#f5f3ff'; e.currentTarget.style.transform = 'none'; }}
-              >
-                <Printer size={16} />
-                In danh sách
-              </button>
-            </>
+            <ExportDropdownButton
+              items={[
+                { label: 'In danh sách A4', onClick: handlePrint, icon: 'print' },
+                { label: 'Xuất Excel / CSV', onClick: handleExportExcel, icon: 'excel' },
+              ]}
+            />
           )}
 
           {!isGuest && (

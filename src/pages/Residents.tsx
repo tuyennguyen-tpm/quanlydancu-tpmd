@@ -23,6 +23,7 @@ import { calculateExactAge, formatDateVN, autoFormatDateInput } from '../utils/d
 import type { Resident, Household } from '../types';
 import ExcelJS from 'exceljs';
 import { VoiceInputButton } from '../components/VoiceInputButton';
+import { FilterToggleButton, FilterDropdownPanel, ExportDropdownButton } from '../components/ToolbarDropdowns';
 
 
 const MILESTONE_AGES = [70, 75, 80, 85, 90, 95, 100, 105, 110, 115, 120, 125, 130, 135, 140, 145, 150];
@@ -276,6 +277,7 @@ const Residents = ({ viewMode = 'all' }: ResidentsProps) => {
 
   const [categoryFilter, setCategoryFilter] = useState<'all' | 'senior' | 'senior70' | 'senior75' | 'child' | 'military' | 'longevity'>('all');
   const [householdFilter, setHouseholdFilter] = useState<string>('all');
+  const [showFilterPanel, setShowFilterPanel] = useState<boolean>(false);
   const [showDeceased, setShowDeceased] = useState(false);
   const [showMovedOut, setShowMovedOut] = useState(false);
   const [groupFilter, setGroupFilter] = useState<string>('all');
@@ -2226,27 +2228,18 @@ const Residents = ({ viewMode = 'all' }: ResidentsProps) => {
               accept=".csv,.txt,.xlsx,.xls" 
               onChange={handleImportCSV} 
             />
-            <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-              {canPrintExport && (
-                <button className="btn btn-secondary btn-print-list" onClick={handlePrint}>
-                  <Printer size={16} />
-                  In danh sách
-                </button>
-              )}
-              {categoryFilter === 'longevity' && canPrintExport && (
-                <button className="btn btn-secondary btn-export-excel" style={{ borderColor: '#eab308', color: '#854d0e', background: '#fef9c3' }} onClick={handleExportLongevityExcel}>
-                  <FileDown size={16} style={{ color: '#ca8a04' }} />
-                  Xuất Excel Mừng Thọ
-                </button>
-              )}
-            </div>
+            {canPrintExport && (
+              <ExportDropdownButton
+                items={[
+                  { label: 'In danh sách A4', onClick: handlePrint, icon: 'print' },
+                  { label: 'Xuất Excel / CSV', onClick: handleExportCSV, icon: 'excel' },
+                  ...(categoryFilter === 'longevity'
+                    ? [{ label: 'Xuất Excel Mừng Thọ', onClick: handleExportLongevityExcel, icon: 'excel' as const, color: '#854d0e' }]
+                    : []),
+                ]}
+              />
+            )}
           </div>
-          {canPrintExport && (
-            <button className="btn btn-secondary btn-export-excel" onClick={handleExportCSV}>
-              <FileDown size={16} />
-              Xuất Excel/CSV
-            </button>
-          )}
           {!isGuest && (
             <button className="btn btn-primary" onClick={handleOpenAdd}>
               <UserPlus size={16} />
@@ -2256,189 +2249,176 @@ const Residents = ({ viewMode = 'all' }: ResidentsProps) => {
         </div>
       </div>
 
-      <div className="filter-section">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <div className="search-box" style={{ width: '250px', maxWidth: '100%', height: '36px' }}>
-              <Search size={16} />
-              <input 
-                type="text" 
-                placeholder="Tìm hoặc đọc tên, CCCD, Sđt..." 
-                value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
-              />
+      <div className="filter-section" style={{ flexDirection: 'column', alignItems: 'stretch', gap: '10px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', width: '100%' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', flex: '1 1 300px', minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flex: '1 1 240px', minWidth: 0, maxWidth: '380px' }}>
+              <div className="search-box" style={{ flex: 1, minWidth: 0, width: 'auto', maxWidth: 'none', height: '38px', padding: '0 12px', boxSizing: 'border-box' }}>
+                <Search size={16} style={{ flexShrink: 0 }} />
+                <input 
+                  type="text" 
+                  placeholder="Tìm hoặc đọc tên, CCCD, Sđt..." 
+                  value={searchInput}
+                  onChange={(e) => setSearchInput(e.target.value)}
+                  style={{ minWidth: 0, width: '100%' }}
+                />
+              </div>
+              <div style={{ flexShrink: 0 }}>
+                <VoiceInputButton
+                  currentValue={searchInput}
+                  size="sm"
+                  showAiRefine={false}
+                  title="Tìm kiếm nhân khẩu bằng giọng nói"
+                  onTranscript={(text) => setSearchInput(text)}
+                />
+              </div>
             </div>
-            <VoiceInputButton
-              currentValue={searchInput}
-              size="sm"
-              showAiRefine={false}
-              title="Tìm kiếm nhân khẩu bằng giọng nói"
-              onTranscript={(text) => setSearchInput(text)}
-            />
+
+            {(() => {
+              const activeCount =
+                (categoryFilter !== 'all' ? 1 : 0) +
+                (groupFilter !== 'all' ? 1 : 0) +
+                (householdFilter !== 'all' ? 1 : 0) +
+                (showDeceased ? 1 : 0);
+              return (
+                <FilterToggleButton
+                  isOpen={showFilterPanel}
+                  activeCount={activeCount}
+                  onToggle={() => setShowFilterPanel(v => !v)}
+                  onReset={() => {
+                    setCategoryFilter('all');
+                    setGroupFilter('all');
+                    setHouseholdFilter('all');
+                    setShowDeceased(false);
+                  }}
+                />
+              );
+            })()}
           </div>
-          <div className="filter-dropdown-box">
-            <Filter size={18} style={{ color: 'var(--text-muted)' }} />
-            <select 
-              value={householdFilter} 
-              onChange={(e) => setHouseholdFilter(e.target.value)}
-              className="household-select-filter"
-            >
-              <option value="all">Tất cả hộ gia đình</option>
-              {households
-                .filter(h => {
-                  if (viewMode !== 'temp') return true;
-                  const members = residents.filter(r => r.household_id === h.id);
-                  return members.some(r => r.status === 'temporary_resident' || r.status === 'temporary_absent' || r.status === 'stay');
-                })
-                .map(h => {
-                  const headRes = residents.find(r => r.id === h.head_of_household_id);
-                  return (
-                    <option key={h.id} value={h.id}>
-                      {h.address} ({headRes ? `Chủ hộ: ${headRes.full_name}` : `Hộ số: ${h.household_number}`})
-                    </option>
-                  );
+
+          {categoryFilter === 'longevity' && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <span style={{ fontSize: '0.84rem', fontWeight: 600, color: 'var(--text-dark)' }}>Năm mừng thọ:</span>
+              <select
+                value={longevityYear}
+                onChange={(e) => setLongevityYear(parseInt(e.target.value))}
+                style={{ padding: '6px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', fontSize: '0.84rem', fontWeight: 700 }}
+              >
+                {Array.from({ length: 5 }, (_, i) => {
+                  const y = new Date().getFullYear() - 1 + i;
+                  return <option key={y} value={y}>{y}</option>;
                 })}
-            </select>
-          </div>
+              </select>
+            </div>
+          )}
+        </div>
 
-          <div style={{ 
-            display: 'flex', 
-            alignItems: 'center', 
-            gap: '8px', 
-            padding: '8px 14px', 
-            backgroundColor: '#f1f5f9', 
-            borderRadius: '12px', 
-            border: '1px solid #e2e8f0', 
-            cursor: 'pointer',
-            height: '42px',
-            boxSizing: 'border-box'
-          }}>
-            <input 
-              type="checkbox" 
-              id="show-deceased-checkbox"
-              checked={showDeceased} 
-              onChange={(e) => setShowDeceased(e.target.checked)}
-              style={{ cursor: 'pointer', width: '16px', height: '16px', margin: 0 }}
-            />
-            <label htmlFor="show-deceased-checkbox" style={{ fontSize: '0.85rem', color: '#475569', fontWeight: '600', cursor: 'pointer', userSelect: 'none', margin: 0 }}>
-              🕯️ Chỉ hiện người đã mất {residents.filter(r => r.status === 'deceased').length > 0 && (
-                <span style={{ backgroundColor: '#ef4444', color: 'white', borderRadius: '10px', padding: '1px 7px', fontSize: '0.75rem', marginLeft: '4px' }}>
-                  {formatNumber(residents.filter(r => r.status === 'deceased').length)}
-                </span>
-              )}
-            </label>
-          </div>
-
-
-
-          <div className="filter-btns">
-            <button 
-              className={`filter-btn filter-btn-all ${categoryFilter === 'all' ? 'active' : ''}`}
-              onClick={() => setCategoryFilter('all')}
-            >
-              👥 Tất Cả
-            </button>
-            <select 
-              className={`filter-btn filter-btn-group ${groupFilter !== 'all' ? 'active' : ''}`}
-              value={groupFilter}
-              onChange={(e) => {
-                setGroupFilter(e.target.value);
-              }}
-              style={{
-                paddingRight: '28px',
-                appearance: 'none',
-                WebkitAppearance: 'none',
-                MozAppearance: 'none',
-                background: `url("data:image/svg+xml;utf8,<svg fill='${groupFilter !== 'all' ? '%230ea5e9' : '%2364748b'}' height='24' viewBox='0 0 24 24' width='24' xmlns='http://www.w3.org/2000/svg'><path d='M7 10l5 5 5-5z'/></svg>") no-repeat right 8px center`,
-                backgroundSize: '16px',
-                cursor: 'pointer',
-                outline: 'none',
-              }}
-            >
-              <option value="all">📍 Toàn tổ dân phố</option>
-              {groups.map(g => (
-                <option key={g} value={g}>🏢 {g}</option>
-              ))}
-            </select>
+        {showFilterPanel && (
+          <FilterDropdownPanel>
             {viewMode !== 'temp' && (
-              <>
-                <select 
-                  className={`filter-btn filter-btn-senior ${categoryFilter === 'senior' ? 'active' : categoryFilter === 'senior70' ? 'active filter-btn-senior70' : categoryFilter === 'senior75' ? 'active filter-btn-senior75' : ''}`}
-                  value={categoryFilter === 'senior' || categoryFilter === 'senior70' || categoryFilter === 'senior75' ? categoryFilter : ''}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    if (val === 'senior' || val === 'senior70' || val === 'senior75') {
-                      setCategoryFilter(val);
-                    } else {
-                      setCategoryFilter('all');
-                    }
-                  }}
-                  style={{
-                    paddingRight: '28px',
-                    appearance: 'none',
-                    WebkitAppearance: 'none',
-                    MozAppearance: 'none',
-                    background: `url("data:image/svg+xml;utf8,<svg fill='${(categoryFilter === 'senior' || categoryFilter === 'senior70' || categoryFilter === 'senior75') ? '%23ffffff' : '%230369a1'}' height='24' viewBox='0 0 24 24' width='24' xmlns='http://www.w3.org/2000/svg'><path d='M7 10l5 5 5-5z'/></svg>") no-repeat right 8px center`,
-                    backgroundSize: '16px',
-                    cursor: 'pointer',
-                    outline: 'none',
-                  }}
-                >
-                  <option value="" style={{ color: '#64748b', background: 'white' }}>
-                    👴 Người cao tuổi
-                  </option>
-                  <option value="senior" style={{ color: '#1e293b', background: 'white' }}>
-                    👴 Người cao tuổi (≥60 tuổi)
-                  </option>
-                  <option value="senior70" style={{ color: '#1e293b', background: 'white' }}>
-                    👴 Người cao tuổi (≥70 tuổi)
-                  </option>
-                  <option value="senior75" style={{ color: '#1e293b', background: 'white' }}>
-                    👴 Người cao tuổi (≥75 tuổi)
-                  </option>
-                  {(categoryFilter === 'senior' || categoryFilter === 'senior70' || categoryFilter === 'senior75') && (
-                    <option value="all" style={{ color: '#ef4444', background: 'white' }}>
-                      ✖ Bỏ lọc người cao tuổi
-                    </option>
-                  )}
-                </select>
-                <button 
-                  className={`filter-btn filter-btn-child ${categoryFilter === 'child' ? 'active' : ''}`}
-                  onClick={() => setCategoryFilter(categoryFilter === 'child' ? 'all' : 'child')}
-                >
-                  <Baby size={16} /> Trẻ em (&lt;16)
-                </button>
-                <button 
-                  className={`filter-btn filter-btn-military ${categoryFilter === 'military' ? 'active' : ''}`}
-                  onClick={() => setCategoryFilter(categoryFilter === 'military' ? 'all' : 'military')}
-                >
-                  <ShieldAlert size={16} /> Thanh niên NVQS (18-27)
-                </button>
-                <button 
-                  className={`filter-btn filter-btn-longevity ${categoryFilter === 'longevity' ? 'active' : ''}`}
-                  onClick={() => setCategoryFilter(categoryFilter === 'longevity' ? 'all' : 'longevity')}
-                >
-                  🎉 Mừng thọ (70-150)
-                </button>
-              </>
-            )}
-
-            {categoryFilter === 'longevity' && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginLeft: 'auto' }}>
-                <span style={{ fontSize: '0.88rem', fontWeight: 600, color: 'var(--text-dark)' }}>Năm mừng thọ:</span>
+              <div>
+                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>
+                  👥 Nhóm đối tượng
+                </label>
                 <select
-                  value={longevityYear}
-                  onChange={(e) => setLongevityYear(parseInt(e.target.value))}
-                  className="filter-btn"
-                  style={{ padding: '6px 12px', minWidth: '80px', height: '38px' }}
+                  value={categoryFilter}
+                  onChange={(e) => setCategoryFilter(e.target.value as any)}
+                  style={{ width: '100%', padding: '7px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', fontSize: '0.84rem', fontWeight: categoryFilter !== 'all' ? 700 : 500 }}
                 >
-                  {Array.from({ length: 5 }, (_, i) => {
-                    const y = new Date().getFullYear() - 1 + i;
-                    return <option key={y} value={y}>{y}</option>;
-                  })}
+                  <option value="all">👥 Tất cả nhân khẩu</option>
+                  <option value="senior">👴 Người cao tuổi (≥60 tuổi)</option>
+                  <option value="senior70">👴 Người cao tuổi (≥70 tuổi)</option>
+                  <option value="senior75">👴 Người cao tuổi (≥75 tuổi)</option>
+                  <option value="child">👶 Trẻ em (&lt;16 tuổi)</option>
+                  <option value="military">🛡️ Thanh niên NVQS (18-27 tuổi)</option>
+                  <option value="longevity">🎉 Mừng thọ (70-150 tuổi)</option>
                 </select>
               </div>
             )}
-          </div>
+
+            <div>
+              <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>
+                📍 Tổ tự quản
+              </label>
+              <select
+                value={groupFilter}
+                onChange={(e) => setGroupFilter(e.target.value)}
+                style={{ width: '100%', padding: '7px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', fontSize: '0.84rem', fontWeight: groupFilter !== 'all' ? 700 : 500 }}
+              >
+                <option value="all">📍 Toàn tổ dân phố</option>
+                {groups.map(g => (
+                  <option key={g} value={g}>🏢 {g}</option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>
+                🏠 Hộ gia đình
+              </label>
+              <select
+                value={householdFilter}
+                onChange={(e) => setHouseholdFilter(e.target.value)}
+                style={{ width: '100%', padding: '7px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', fontSize: '0.84rem', fontWeight: householdFilter !== 'all' ? 700 : 500 }}
+              >
+                <option value="all">Tất cả hộ gia đình</option>
+                {households
+                  .filter(h => {
+                    if (viewMode !== 'temp') return true;
+                    const members = residents.filter(r => r.household_id === h.id);
+                    return members.some(r => r.status === 'temporary_resident' || r.status === 'temporary_absent' || r.status === 'stay');
+                  })
+                  .map(h => {
+                    const headRes = residents.find(r => r.id === h.head_of_household_id);
+                    return (
+                      <option key={h.id} value={h.id}>
+                        {h.address} ({headRes ? `Chủ hộ: ${headRes.full_name}` : `Hộ số: ${h.household_number}`})
+                      </option>
+                    );
+                  })}
+              </select>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'flex-end' }}>
+              <label
+                htmlFor="show-deceased-checkbox"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  width: '100%',
+                  padding: '7px 10px',
+                  backgroundColor: showDeceased ? '#fef2f2' : '#ffffff',
+                  borderRadius: '8px',
+                  border: showDeceased ? '1px solid #fecaca' : '1px solid #cbd5e1',
+                  cursor: 'pointer',
+                  fontSize: '0.83rem',
+                  color: '#334155',
+                  fontWeight: 600,
+                  margin: 0,
+                  minHeight: '36px',
+                  boxSizing: 'border-box'
+                }}
+              >
+                <input
+                  type="checkbox"
+                  id="show-deceased-checkbox"
+                  checked={showDeceased}
+                  onChange={(e) => setShowDeceased(e.target.checked)}
+                  style={{ cursor: 'pointer', width: '15px', height: '15px', margin: 0 }}
+                />
+                <span>
+                  🕯️ Người đã mất
+                  {residents.filter(r => r.status === 'deceased').length > 0 && (
+                    <span style={{ backgroundColor: '#ef4444', color: 'white', borderRadius: '10px', padding: '1px 6px', fontSize: '0.72rem', marginLeft: '5px' }}>
+                      {formatNumber(residents.filter(r => r.status === 'deceased').length)}
+                    </span>
+                  )}
+                </span>
+              </label>
+            </div>
+          </FilterDropdownPanel>
+        )}
       </div>
 
       {(() => {

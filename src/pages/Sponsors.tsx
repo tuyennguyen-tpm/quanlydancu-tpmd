@@ -24,6 +24,7 @@ import { db } from '../services/db';
 import { showToast } from '../utils/toast';
 import { formatDateVN } from '../utils/dateUtils';
 import { Calculator3DModal } from '../components/Calculator3DModal';
+import { FilterToggleButton, FilterDropdownPanel, ExportDropdownButton } from '../components/ToolbarDropdowns';
 import type { SponsorRecord } from '../types';
 import ExcelJS from 'exceljs';
 
@@ -31,6 +32,7 @@ const Sponsors = () => {
   const currentYear = new Date().getFullYear();
   const [records, setRecords] = useState<SponsorRecord[]>([]);
   const [activeType, setActiveType] = useState<'all' | 'income' | 'expense'>('all');
+  const [showFilterPanel, setShowFilterPanel] = useState<boolean>(false);
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [searchInput, setSearchInput] = useState('');
   const searchTerm = useDeferredValue(searchInput);
@@ -958,24 +960,12 @@ const Sponsors = () => {
             <Calculator size={18} className="text-amber-600" />
             Máy tính 3D
           </button>
-          <button 
-            type="button" 
-            className="btn btn-outline" 
-            onClick={handleExportExcel}
-            style={{ display: 'flex', alignItems: 'center', gap: '6px', background: '#fff' }}
-          >
-            <FileDown size={18} />
-            Xuất Excel
-          </button>
-          <button 
-            type="button" 
-            className="btn btn-outline" 
-            onClick={handlePrintSponsorReport}
-            style={{ display: 'flex', alignItems: 'center', gap: '6px', background: '#fff' }}
-          >
-            <Printer size={18} />
-            In sổ quỹ ủng hộ
-          </button>
+          <ExportDropdownButton
+            items={[
+              { label: 'In sổ quỹ ủng hộ A4', onClick: handlePrintSponsorReport, icon: 'print' },
+              { label: 'Xuất file Excel', onClick: handleExportExcel, icon: 'excel' },
+            ]}
+          />
           {canEdit && (
             <>
               <button 
@@ -1069,77 +1059,80 @@ const Sponsors = () => {
       </div>
 
       {/* Filter and Search Bar */}
-      <div className="content-filters" style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'center', marginBottom: '20px' }}>
-        <div className="filter-tabs" style={{ display: 'flex', gap: '6px' }}>
-          <button 
-            type="button" 
-            className={`tab ${activeType === 'all' ? 'active' : ''}`} 
-            onClick={() => setActiveType('all')}
-          >
-            Tất cả ({records.length})
-          </button>
-          <button 
-            type="button" 
-            className={`tab ${activeType === 'income' ? 'active' : ''}`} 
-            onClick={() => setActiveType('income')}
-            style={{ color: activeType === 'income' ? '#fff' : '#15803d', backgroundColor: activeType === 'income' ? '#16a34a' : undefined }}
-          >
-            💚 Thu ủng hộ ({records.filter(r => r.type === 'income').length})
-          </button>
-          <button 
-            type="button" 
-            className={`tab ${activeType === 'expense' ? 'active' : ''}`} 
-            onClick={() => setActiveType('expense')}
-            style={{ color: activeType === 'expense' ? '#fff' : '#dc2626', backgroundColor: activeType === 'expense' ? '#dc2626' : undefined }}
-          >
-            ❤️ Chi từ quỹ ({records.filter(r => r.type === 'expense').length})
-          </button>
-        </div>
-
-        {/* Danh mục */}
-        {categoryOptions.length > 0 && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', background: 'var(--bg-card)', padding: '4px 10px', borderRadius: '8px', border: '1px solid var(--border)' }}>
-            <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>Danh mục:</span>
-            <select 
-              value={categoryFilter} 
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              style={{ border: 'none', background: 'transparent', outline: 'none', fontSize: '0.85rem', fontWeight: '500' }}
-            >
-              <option value="all">Tất cả danh mục</option>
-              {categoryOptions.map(c => (
-                <option key={c} value={c}>{c}</option>
-              ))}
-            </select>
+      <div className="content-filters" style={{ display: 'flex', flexDirection: 'column', gap: '10px', alignItems: 'stretch', marginBottom: '20px' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center', width: '100%' }}>
+          {/* Search */}
+          <div style={{ flex: '1 1 240px', minWidth: 0, maxWidth: '420px', position: 'relative' }}>
+            <Search size={18} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+            <input 
+              type="text"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              placeholder="Tìm theo họ tên, địa chỉ, SĐT, ghi chú..."
+              style={{
+                width: '100%',
+                padding: '8px 12px 8px 36px',
+                borderRadius: '9px',
+                border: '1px solid var(--border)',
+                background: '#fff',
+                fontSize: '0.86rem',
+                boxSizing: 'border-box'
+              }}
+            />
           </div>
-        )}
 
-        {/* Search */}
-        <div style={{ flex: 1, minWidth: '260px', position: 'relative' }}>
-          <Search size={18} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
-          <input 
-            type="text"
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            placeholder="Tìm theo họ tên, địa chỉ, số điện thoại, ghi chú..."
-            style={{
-              width: '100%',
-              padding: '8px 12px 8px 36px',
-              borderRadius: '8px',
-              border: '1px solid var(--border)',
-              outline: 'none',
-              fontSize: '0.9rem'
-            }}
-          />
-          {searchInput && (
-            <button 
-              type="button" 
-              onClick={() => setSearchInput('')}
-              style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer' }}
-            >
-              <X size={16} />
-            </button>
-          )}
+          {(() => {
+            const activeCount = (activeType !== 'all' ? 1 : 0) + (categoryFilter !== 'all' ? 1 : 0);
+            return (
+              <FilterToggleButton
+                isOpen={showFilterPanel}
+                activeCount={activeCount}
+                onToggle={() => setShowFilterPanel(v => !v)}
+                onReset={() => {
+                  setActiveType('all');
+                  setCategoryFilter('all');
+                }}
+              />
+            );
+          })()}
         </div>
+
+        {showFilterPanel && (
+          <FilterDropdownPanel>
+            <div>
+              <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>
+                💚 Loại phiếu ủng hộ
+              </label>
+              <select
+                value={activeType}
+                onChange={(e) => setActiveType(e.target.value as any)}
+                style={{ width: '100%', padding: '7px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', fontSize: '0.84rem', fontWeight: activeType !== 'all' ? 700 : 500 }}
+              >
+                <option value="all">Tất cả ({records.length})</option>
+                <option value="income">💚 Thu ủng hộ ({records.filter(r => r.type === 'income').length})</option>
+                <option value="expense">❤️ Chi từ quỹ ({records.filter(r => r.type === 'expense').length})</option>
+              </select>
+            </div>
+
+            {categoryOptions.length > 0 && (
+              <div>
+                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>
+                  📂 Danh mục ủng hộ
+                </label>
+                <select
+                  value={categoryFilter}
+                  onChange={(e) => setCategoryFilter(e.target.value)}
+                  style={{ width: '100%', padding: '7px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', fontSize: '0.84rem', fontWeight: categoryFilter !== 'all' ? 700 : 500 }}
+                >
+                  <option value="all">Tất cả danh mục</option>
+                  {categoryOptions.map(c => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </FilterDropdownPanel>
+        )}
       </div>
 
       {/* Main Table */}

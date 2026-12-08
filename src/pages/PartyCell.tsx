@@ -5,6 +5,7 @@ import type { PartyMember, PartyMeeting, PartyEvaluation, PartyFee } from '../se
 import { db } from '../services/db';
 import type { Resident, Household } from '../types';
 import { showToast } from '../utils/toast';
+import { FilterToggleButton, FilterDropdownPanel, ExportDropdownButton } from '../components/ToolbarDropdowns';
 import {
   Star, Users, Calendar, BarChart2, DollarSign, Plus, Pencil, Trash2,
   CheckCircle, XCircle, Clock, ChevronDown, X, Search, Award, BookOpen
@@ -681,6 +682,7 @@ const MembersTab: React.FC<{ isGuest: boolean }> = ({ isGuest }) => {
 
   const [selectedPartyGroup, setSelectedPartyGroup] = useState<string>('all');
   const [selectedGender, setSelectedGender] = useState<'all' | 'male' | 'female'>('all');
+  const [showPartyFilters, setShowPartyFilters] = useState<boolean>(false);
   const [selectedExemptFilter, setSelectedExemptFilter] = useState<'all' | 'exempt' | 'active'>('all');
 
   const [showModal, setShowModal] = useState(false);
@@ -2033,189 +2035,138 @@ const MembersTab: React.FC<{ isGuest: boolean }> = ({ isGuest }) => {
         </span>
       </div>
 
-      {/* Toolbar */}
-      <div className="party-toolbar" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          <div className="party-search" style={{ minWidth: 260 }}>
-            <Search size={15} className="party-search-icon" />
-            <input placeholder="Tìm kiếm tên, số thẻ..." value={searchInput} onChange={e => setSearchInput(e.target.value)} />
+      {/* Toolbar gọn gàng kiểu nút sổ xuống */}
+      <div className="party-toolbar" style={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 10 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', width: '100%' }}>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', flex: '1 1 280px', minWidth: 0 }}>
+            <div className="party-search" style={{ flex: '1 1 220px', minWidth: 0, maxWidth: 340 }}>
+              <Search size={15} className="party-search-icon" />
+              <input placeholder="Tìm kiếm tên, số thẻ..." value={searchInput} onChange={e => setSearchInput(e.target.value)} />
+            </div>
+
+            {(() => {
+              const activeCount =
+                (selectedGender !== 'all' ? 1 : 0) +
+                (filterMilestones ? 1 : 0) +
+                (selectedPartyGroup !== 'all' ? 1 : 0) +
+                (selectedExemptFilter !== 'all' ? 1 : 0);
+              return (
+                <FilterToggleButton
+                  isOpen={showPartyFilters}
+                  activeCount={activeCount}
+                  onToggle={() => setShowPartyFilters(v => !v)}
+                  onReset={() => {
+                    setSelectedGender('all');
+                    setFilterMilestones(false);
+                    setSelectedPartyGroup('all');
+                    setSelectedExemptFilter('all');
+                  }}
+                />
+              );
+            })()}
           </div>
 
-          {/* Bộ lọc Giới tính */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', height: '38px', background: '#f8fafc', padding: '2px 4px', borderRadius: '8px', border: '1.5px solid #cbd5e1' }}>
-            <button
-              type="button"
-              onClick={() => setSelectedGender('all')}
-              style={{
-                padding: '4px 10px',
-                borderRadius: '6px',
-                border: 'none',
-                background: selectedGender === 'all' ? '#334155' : 'transparent',
-                color: selectedGender === 'all' ? '#ffffff' : '#475569',
-                fontWeight: '700',
-                fontSize: '0.82rem',
-                cursor: 'pointer',
-                transition: 'all 0.15s ease'
-              }}
-            >
-              Tất cả ({stats.total})
-            </button>
-            <button
-              type="button"
-              onClick={() => setSelectedGender('male')}
-              style={{
-                padding: '4px 10px',
-                borderRadius: '6px',
-                border: 'none',
-                background: selectedGender === 'male' ? '#0284c7' : 'transparent',
-                color: selectedGender === 'male' ? '#ffffff' : '#475569',
-                fontWeight: '700',
-                fontSize: '0.82rem',
-                cursor: 'pointer',
-                transition: 'all 0.15s ease'
-              }}
-            >
-              👨 Nam ({stats.male})
-            </button>
-            <button
-              type="button"
-              onClick={() => setSelectedGender('female')}
-              style={{
-                padding: '4px 10px',
-                borderRadius: '6px',
-                border: 'none',
-                background: selectedGender === 'female' ? '#ec4899' : 'transparent',
-                color: selectedGender === 'female' ? '#ffffff' : '#475569',
-                fontWeight: '700',
-                fontSize: '0.82rem',
-                cursor: 'pointer',
-                transition: 'all 0.15s ease'
-              }}
-            >
-              👩 Nữ ({stats.female})
-            </button>
-          </div>
-          
-          <button 
-            onClick={() => setFilterMilestones(prev => !prev)}
-            style={{
-              padding: '6px 16px',
-              borderRadius: '8px',
-              border: filterMilestones ? '1.5px solid #dc2626' : '1.5px solid #cbd5e1',
-              background: filterMilestones ? '#ef4444' : '#ffffff',
-              color: filterMilestones ? '#ffffff' : '#1e293b',
-              fontSize: '0.85rem',
-              fontWeight: '700',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              height: '38px',
-              boxSizing: 'border-box',
-              outline: 'none',
-              transition: 'all 0.2s ease-in-out'
-            }}
-          >
-            🎖️ {filterMilestones ? 'Đang lọc Huy hiệu (30 - 120 năm)' : 'Lọc Huy hiệu (30 - 120 năm)'}
-          </button>
-
-          {/* Bộ lọc Tổ đảng */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', height: '38px' }}>
-            <span style={{ fontSize: '0.85rem', color: '#1e293b', fontWeight: 'bold' }}>Tổ đảng:</span>
-            <select
-              value={selectedPartyGroup}
-              onChange={e => setSelectedPartyGroup(e.target.value)}
-              style={{
-                padding: '6px 12px',
-                borderRadius: '8px',
-                border: selectedPartyGroup !== 'all' ? '1.5px solid #1d4ed8' : '1.5px solid #cbd5e1',
-                background: selectedPartyGroup !== 'all' ? '#2563eb' : '#ffffff',
-                color: selectedPartyGroup !== 'all' ? '#ffffff' : '#1e293b',
-                fontSize: '0.85rem',
-                fontWeight: '700',
-                cursor: 'pointer',
-                height: '38px',
-                outline: 'none',
-                transition: 'all 0.2s ease-in-out'
-              }}
-            >
-              <option value="all" style={{ backgroundColor: '#ffffff', color: '#1e293b' }}>Tất cả các tổ</option>
-              {uniquePartyGroups.map(g => (
-                <option key={g} value={g} style={{ backgroundColor: '#ffffff', color: '#1e293b' }}>
-                  {g}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Bộ lọc Miễn sinh hoạt Đảng */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', height: '38px' }}>
-            <span style={{ fontSize: '0.85rem', color: '#1e293b', fontWeight: 'bold' }}>Sinh hoạt:</span>
-            <select
-              value={selectedExemptFilter}
-              onChange={e => setSelectedExemptFilter(e.target.value as 'all' | 'exempt' | 'active')}
-              style={{
-                padding: '6px 12px',
-                borderRadius: '8px',
-                border: selectedExemptFilter !== 'all' ? '1.5px solid #7c3aed' : '1.5px solid #cbd5e1',
-                background: selectedExemptFilter !== 'all' ? '#7c3aed' : '#ffffff',
-                color: selectedExemptFilter !== 'all' ? '#ffffff' : '#1e293b',
-                fontSize: '0.85rem',
-                fontWeight: '700',
-                cursor: 'pointer',
-                height: '38px',
-                outline: 'none',
-                transition: 'all 0.2s ease-in-out'
-              }}
-            >
-              <option value="all" style={{ backgroundColor: '#ffffff', color: '#1e293b' }}>Tất cả ({stats.total})</option>
-              <option value="exempt" style={{ backgroundColor: '#ffffff', color: '#7c3aed' }}>Miễn sinh hoạt Đảng ({stats.exempt})</option>
-              <option value="active" style={{ backgroundColor: '#ffffff', color: '#15803d' }}>Đang sinh hoạt ({stats.activeActivities})</option>
-            </select>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <input type="file" ref={fileInputRef} style={{ display: 'none' }} accept=".csv,.xlsx,.xls" onChange={handleImportExcel} />
+            {(canPrintExport || !isGuest) && (
+              <ExportDropdownButton
+                label="In / Xuất / Nhập"
+                items={[
+                  ...(canPrintExport ? [{ label: 'In danh sách Đảng viên A4', onClick: handlePrint, icon: 'print' as const }] : []),
+                  ...(canPrintExport ? [{ label: 'Xuất file Excel', onClick: handleExportExcel, icon: 'excel' as const }] : []),
+                  ...(!isGuest ? [{ label: 'Nhập từ file Excel', onClick: () => fileInputRef.current?.click(), icon: 'excel' as const, color: '#0f766e' }] : []),
+                  ...(canPrintExport ? [{ label: 'Tải file Excel mẫu', onClick: handleExportTemplate, icon: 'excel' as const, color: '#475569' }] : []),
+                  ...(!isGuest ? [{ label: '🗑️ Xóa toàn bộ danh sách', onClick: handleClearAll, color: '#dc2626' }] : []),
+                ]}
+              />
+            )}
+            {!isGuest && (
+              <button 
+                className="party-btn-primary" 
+                style={{ 
+                  background: 'linear-gradient(135deg, #2563eb, #1d4ed8)', 
+                  borderColor: '#1d4ed8', 
+                  boxShadow: '0 4px 10px rgba(37,99,235,0.2)',
+                  height: '36px',
+                  padding: '0 14px'
+                }} 
+                onClick={openAdd}
+              >
+                <Plus size={15} />Thêm Đảng viên
+              </button>
+            )}
           </div>
         </div>
-      </div>
 
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: '16px' }}>
-        {canPrintExport && (
-          <button className="party-btn-primary" style={{ background: 'linear-gradient(135deg, #16a34a, #15803d)', borderColor: '#15803d', boxShadow: '0 4px 10px rgba(22,163,74,0.2)' }} onClick={handleExportExcel}>📤 Xuất Excel</button>
-        )}
-        {!isGuest && (
-          <button className="party-btn-primary" style={{ background: 'linear-gradient(135deg, #0d9488, #0f766e)', borderColor: '#0f766e', boxShadow: '0 4px 10px rgba(13,148,136,0.2)' }} onClick={() => fileInputRef.current?.click()}>📥 Nhập Excel</button>
-        )}
-        {canPrintExport && (
-          <button className="party-btn-primary" style={{ background: 'linear-gradient(135deg, #4b5563, #374151)', borderColor: '#374151', boxShadow: '0 4px 10px rgba(75,85,99,0.2)' }} onClick={handleExportTemplate} title="Tải file Excel mẫu để nhập dữ liệu">📄 Tải mẫu</button>
-        )}
-        <input type="file" ref={fileInputRef} style={{ display: 'none' }} accept=".csv,.xlsx,.xls" onChange={handleImportExcel} />
-        
-        {canPrintExport && (
-          <button className="party-btn-primary" style={{ background: 'linear-gradient(135deg, #2563eb, #1d4ed8)', borderColor: '#1d4ed8', boxShadow: '0 4px 10px rgba(37,99,235,0.2)' }} onClick={handlePrint}>🖨️ In danh sách</button>
-        )}
-        {!isGuest && (
-          <button 
-            className="party-btn-primary" 
-            style={{ 
-              background: 'linear-gradient(135deg, #60a5fa, #3b82f6)', 
-              borderColor: '#3b82f6', 
-              boxShadow: '0 4px 10px rgba(96,165,250,0.2)' 
-            }} 
-            onClick={openAdd}
-          >
-            <Plus size={15} />Thêm Đảng viên
-          </button>
-        )}
-        {!isGuest && (
-          <button 
-            className="party-btn-primary" 
-            style={{ 
-              background: 'linear-gradient(135deg, #dc2626, #b91c1c)', 
-              borderColor: '#b91c1c', 
-              boxShadow: '0 4px 10px rgba(220,38,38,0.2)' 
-            }} 
-            onClick={handleClearAll}
-          >
-            Xóa danh sách
-          </button>
+        {showPartyFilters && (
+          <FilterDropdownPanel>
+            <div>
+              <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>
+                👥 Giới tính
+              </label>
+              <select
+                value={selectedGender}
+                onChange={e => setSelectedGender(e.target.value as any)}
+                style={{ width: '100%', padding: '7px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', fontSize: '0.84rem', fontWeight: selectedGender !== 'all' ? 700 : 500 }}
+              >
+                <option value="all">Tất cả ({stats.total})</option>
+                <option value="male">👨 Nam ({stats.male})</option>
+                <option value="female">👩 Nữ ({stats.female})</option>
+              </select>
+            </div>
+
+            <div>
+              <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>
+                🏢 Tổ đảng
+              </label>
+              <select
+                value={selectedPartyGroup}
+                onChange={e => setSelectedPartyGroup(e.target.value)}
+                style={{ width: '100%', padding: '7px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', fontSize: '0.84rem', fontWeight: selectedPartyGroup !== 'all' ? 700 : 500 }}
+              >
+                <option value="all">Tất cả các tổ</option>
+                {uniquePartyGroups.map(g => (
+                  <option key={g} value={g}>{g}</option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>
+                📋 Tình trạng sinh hoạt
+              </label>
+              <select
+                value={selectedExemptFilter}
+                onChange={e => setSelectedExemptFilter(e.target.value as 'all' | 'exempt' | 'active')}
+                style={{ width: '100%', padding: '7px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', fontSize: '0.84rem', fontWeight: selectedExemptFilter !== 'all' ? 700 : 500 }}
+              >
+                <option value="all">Tất cả ({stats.total})</option>
+                <option value="exempt">Miễn sinh hoạt Đảng ({stats.exempt})</option>
+                <option value="active">Đang sinh hoạt ({stats.activeActivities})</option>
+              </select>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'flex-end' }}>
+              <button
+                type="button"
+                onClick={() => setFilterMilestones(prev => !prev)}
+                style={{
+                  width: '100%',
+                  padding: '7px 10px',
+                  borderRadius: '8px',
+                  border: filterMilestones ? '1.5px solid #dc2626' : '1px solid #cbd5e1',
+                  background: filterMilestones ? '#ef4444' : '#ffffff',
+                  color: filterMilestones ? '#ffffff' : '#1e293b',
+                  fontSize: '0.83rem',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  minHeight: '36px'
+                }}
+              >
+                🎖️ {filterMilestones ? 'Đang lọc Huy hiệu (30-120 năm)' : 'Lọc Huy hiệu (30-120 năm)'}
+              </button>
+            </div>
+          </FilterDropdownPanel>
         )}
       </div>
 
