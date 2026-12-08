@@ -2497,24 +2497,27 @@ const Households = () => {
         {/* Hàng chính siêu gọn: Tìm kiếm + Nút sổ xuống Bộ lọc + Tóm tắt + Nút sổ xuống In/Xuất */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', width: '100%' }}>
           {/* Cụm trái: Tìm kiếm + Nút sổ xuống Bộ lọc */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', flex: '1 1 280px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flex: '1 1 210px', maxWidth: '320px' }}>
-              <div className="search-box" style={{ width: '100%', height: '36px' }}>
-                <Search size={16} />
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', flex: '1 1 300px', minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flex: '1 1 240px', minWidth: 0, maxWidth: '380px' }}>
+              <div className="search-box" style={{ flex: 1, minWidth: 0, width: 'auto', maxWidth: 'none', height: '38px', padding: '0 12px', boxSizing: 'border-box' }}>
+                <Search size={16} style={{ flexShrink: 0 }} />
                 <input 
                   type="text" 
                   placeholder="Tìm hoặc đọc tên hộ..." 
                   value={searchInput}
                   onChange={(e) => setSearchInput(e.target.value)}
+                  style={{ minWidth: 0, width: '100%' }}
                 />
               </div>
-              <VoiceInputButton
-                currentValue={searchInput}
-                size="sm"
-                showAiRefine={false}
-                title="Tìm kiếm hộ gia đình bằng giọng nói"
-                onTranscript={(text) => setSearchInput(text)}
-              />
+              <div style={{ flexShrink: 0 }}>
+                <VoiceInputButton
+                  currentValue={searchInput}
+                  size="sm"
+                  showAiRefine={false}
+                  title="Tìm kiếm hộ gia đình bằng giọng nói"
+                  onTranscript={(text) => setSearchInput(text)}
+                />
+              </div>
             </div>
 
             {(() => {
