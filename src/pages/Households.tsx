@@ -20,7 +20,8 @@ import {
 import { db, generateUUID } from '../services/db';
 import { showToast } from '../utils/toast';
 import { formatDateVN, autoFormatDateInput } from '../utils/dateUtils';
-import type { Household, Resident } from '../types';
+import type { Household, IncomeLevel, Resident } from '../types';
+import { INCOME_LEVELS, INCOME_LEVEL_MAP, getEffectiveIncomeLevel, formatIncomeVND } from '../utils/incomeUtils';
 import ExcelJS from 'exceljs';
 import { VoiceInputButton } from '../components/VoiceInputButton';
 import { parseCoordinatesFromText } from '../utils/geoUtils';
@@ -124,6 +125,7 @@ const Households = () => {
   }, [householdHeadNameMap]);
 
   const [policyFilter, setPolicyFilter] = useState<string>('all');
+  const [incomeFilter, setIncomeFilter] = useState<string>('all');
   const [groupFilter, setGroupFilter] = useState<string>('all');
   const [tdpList, setTdpList] = useState<any[]>([]);
   const [tdpFilter, setTdpFilter] = useState<string>('all');
@@ -132,7 +134,7 @@ const Households = () => {
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm, policyFilter, groupFilter, tdpFilter]);
+  }, [searchTerm, policyFilter, incomeFilter, groupFilter, tdpFilter]);
   
   // Modals state
   const [isFormOpen, setIsFormOpen] = useState(false);
@@ -282,6 +284,8 @@ const Households = () => {
   const [householdNumber, setHouseholdNumber] = useState('');
   const [address, setAddress] = useState('');
   const [policyType, setPolicyType] = useState<'none' | 'poor' | 'near_poor' | 'policy_family' | 'martyr_family' | 'meritorious_family'>('none');
+  const [incomeLevel, setIncomeLevel] = useState<IncomeLevel | ''>('');
+  const [estimatedIncome, setEstimatedIncome] = useState('');
   const [headId, setHeadId] = useState('');
   const [lat, setLat] = useState('19.7420');
   const [lng, setLng] = useState('105.9230');
@@ -519,6 +523,8 @@ const Households = () => {
     setHouseholdNumber(`HK-${Math.floor(10000 + Math.random() * 90000)}`);
     setAddress('');
     setPolicyType('none');
+    setIncomeLevel('');
+    setEstimatedIncome('');
     setHeadId('');
     setQuickCoordInput('');
     setLat('');
@@ -548,6 +554,8 @@ const Households = () => {
     setHouseholdNumber(h.household_number);
     setAddress(h.address);
     setPolicyType(h.policy_type);
+    setIncomeLevel(getEffectiveIncomeLevel(h));
+    setEstimatedIncome(h.estimated_income ? String(h.estimated_income) : '');
     setHeadId(h.head_of_household_id || '');
     setQuickCoordInput('');
     setLat(h.latitude !== undefined && h.latitude !== null ? h.latitude.toString() : '');
@@ -602,6 +610,13 @@ const Households = () => {
       const parsedLat = lat.trim() ? parseFloat(lat) : NaN;
       const parsedLng = lng.trim() ? parseFloat(lng) : NaN;
 
+      const parsedEstimatedIncome = estimatedIncome.trim()
+        ? parseInt(estimatedIncome.replace(/\D/g, ''), 10)
+        : NaN;
+      const finalIncomeLevel: IncomeLevel | undefined = incomeLevel
+        ? incomeLevel
+        : (policyType === 'poor' ? 'poor' : policyType === 'near_poor' ? 'near_poor' : undefined);
+
       const payload: Household = {
         id: hhId,
         household_number: householdNumber,
@@ -611,6 +626,8 @@ const Households = () => {
         latitude: !isNaN(parsedLat) ? parsedLat : undefined,
         longitude: !isNaN(parsedLng) ? parsedLng : undefined,
         policy_type: policyType,
+        income_level: finalIncomeLevel,
+        estimated_income: !isNaN(parsedEstimatedIncome) && parsedEstimatedIncome > 0 ? parsedEstimatedIncome : undefined,
         fire_safety_group: fireSafetyGroup || undefined,
         self_management_group: selfManagementGroup || undefined,
         // Thông tin liệt sỹ 27/07
@@ -1709,11 +1726,19 @@ const Households = () => {
       return h.policy_type === policyFilter;
     })();
     
+    // Lọc theo mức thu nhập (nội bộ TDP)
+    const matchesIncome = (() => {
+      if (incomeFilter === 'all') return true;
+      const eff = getEffectiveIncomeLevel(h);
+      if (incomeFilter === 'unclassified') return !eff;
+      return eff === incomeFilter;
+    })();
+
     // Phân quyền lọc: tài khoản phường thì lọc theo tổ dân phố, tài khoản TDP thì lọc theo tổ
     const matchesTdp = !isWardAdmin || tdpFilter === 'all' || h.user_id === tdpFilter;
     const matchesGroup = isWardAdmin || groupFilter === 'all' || h.self_management_group === groupFilter;
 
-    return matchesSearch && matchesPolicy && matchesTdp && matchesGroup;
+    return matchesSearch && matchesPolicy && matchesIncome && matchesTdp && matchesGroup;
   }).sort((a, b) => {
     // Sắp xếp theo số của Số sổ hộ khẩu (vd: HH000001 -> 1)
     const numA = parseInt(a.household_number.replace(/\D/g, '') || '0', 10);
@@ -1721,7 +1746,7 @@ const Households = () => {
     if (numA !== numB) return numA - numB;
     // Fallback nếu trùng số
     return a.id.localeCompare(b.id);
-  }), [households, residents, residentsByHouseholdMap, searchTerm, policyFilter, groupFilter, isWardAdmin, tdpFilter]);
+  }), [households, residents, residentsByHouseholdMap, searchTerm, policyFilter, incomeFilter, groupFilter, isWardAdmin, tdpFilter]);
 
   const stats = useMemo(() => {
     const totalH = filteredHouseholds.length;
@@ -2356,6 +2381,32 @@ const Households = () => {
             <Users size={14} style={{ color: '#16a34a' }} />
             <span>NK: <strong style={{ fontSize: '0.88rem', color: '#15803d' }}>{formatNumber(stats.totalResidents)}</strong> người</span>
           </div>
+          {/* Dropdown lọc Mức thu nhập (kinh tế hộ) */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <select
+              value={incomeFilter}
+              onChange={(e) => setIncomeFilter(e.target.value)}
+              title="Lọc theo phân loại mức thu nhập hộ gia đình"
+              style={{
+                padding: '6px 12px',
+                borderRadius: '8px',
+                border: '1.5px solid var(--border)',
+                backgroundColor: incomeFilter !== 'all' ? '#ecfdf5' : '#fff',
+                color: incomeFilter !== 'all' ? '#047857' : 'var(--text-main)',
+                fontWeight: incomeFilter !== 'all' ? '700' : '500',
+                fontSize: '0.85rem',
+                cursor: 'pointer',
+                minWidth: '145px'
+              }}
+            >
+              <option value="all">💰 Mức thu nhập</option>
+              {INCOME_LEVELS.map(lvl => (
+                <option key={lvl.value} value={lvl.value}>{lvl.label}</option>
+              ))}
+              <option value="unclassified">Chưa phân loại</option>
+            </select>
+          </div>
+
           {isWardAdmin ? (
             /* Dropdown lọc Tổ dân phố (tài khoản phường) */
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -2554,7 +2605,7 @@ const Households = () => {
                     </span>
                   </div>
                 )}
-                {(h.self_management_group || h.fire_safety_group) && (
+                {(h.self_management_group || h.fire_safety_group || getEffectiveIncomeLevel(h) || h.estimated_income) && (
                   <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '8px', borderTop: '1px dashed var(--border)', paddingTop: '8px' }}>
                     {h.self_management_group && (
                       <span style={{ fontSize: '0.72rem', backgroundColor: '#f0fdf4', color: '#166534', padding: '2px 8px', borderRadius: '4px', border: '1px solid #bbf7d0', fontWeight: '600' }}>
@@ -2566,6 +2617,48 @@ const Households = () => {
                         🔥 {h.fire_safety_group}
                       </span>
                     )}
+                    {(() => {
+                      const effIncome = getEffectiveIncomeLevel(h);
+                      // Tránh lặp nhãn với Hộ nghèo / Cận nghèo đã hiện ở card-footer, trừ khi có thu nhập ước tính
+                      const showLevelBadge = effIncome && !(effIncome === 'poor' && h.policy_type === 'poor') && !(effIncome === 'near_poor' && h.policy_type === 'near_poor');
+                      const meta = effIncome ? INCOME_LEVEL_MAP[effIncome] : null;
+                      return (
+                        <>
+                          {showLevelBadge && meta && (
+                            <span
+                              title={meta.hint}
+                              style={{
+                                fontSize: '0.72rem',
+                                backgroundColor: meta.bg,
+                                color: meta.color,
+                                padding: '2px 8px',
+                                borderRadius: '4px',
+                                border: `1px solid ${meta.border}`,
+                                fontWeight: '600'
+                              }}
+                            >
+                              💰 {meta.label}
+                            </span>
+                          )}
+                          {h.estimated_income && h.estimated_income > 0 ? (
+                            <span
+                              title="Thu nhập bình quân ước tính (VNĐ/người/tháng)"
+                              style={{
+                                fontSize: '0.72rem',
+                                backgroundColor: '#f8fafc',
+                                color: '#334155',
+                                padding: '2px 8px',
+                                borderRadius: '4px',
+                                border: '1px solid #cbd5e1',
+                                fontWeight: '600'
+                              }}
+                            >
+                              ≈ {formatIncomeVND(h.estimated_income)}
+                            </span>
+                          ) : null}
+                        </>
+                      );
+                    })()}
                   </div>
                 )}
               </div>
@@ -2777,13 +2870,51 @@ const Households = () => {
 
               <div className="form-group">
                 <label>Phân loại diện chính sách</label>
-                <select value={policyType} onChange={(e: any) => setPolicyType(e.target.value)}>
+                <select
+                  value={policyType}
+                  onChange={(e: any) => {
+                    const nextVal = e.target.value;
+                    setPolicyType(nextVal);
+                    if (nextVal === 'poor') setIncomeLevel('poor');
+                    else if (nextVal === 'near_poor') setIncomeLevel('near_poor');
+                  }}
+                >
                   <option value="none">Bình thường</option>
                   <option value="poor">Hộ nghèo</option>
                   <option value="near_poor">Hộ cận nghèo</option>
                   <option value="policy_family">Gia đình chính sách</option>
                   <option value="martyr_family">Người có công/ Thân nhân liệt sỹ</option>
                 </select>
+              </div>
+
+              <div className="form-row">
+                <div className="form-group">
+                  <label>Phân loại mức thu nhập (nội bộ TDP)</label>
+                  <select
+                    value={incomeLevel}
+                    onChange={(e) => setIncomeLevel(e.target.value as IncomeLevel | '')}
+                  >
+                    <option value="">-- Chưa phân loại --</option>
+                    {INCOME_LEVELS.map(lvl => (
+                      <option key={lvl.value} value={lvl.value}>{lvl.label}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="form-group">
+                  <label>Thu nhập ước tính (đ/người/tháng - tùy chọn)</label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={estimatedIncome}
+                    onChange={(e) => setEstimatedIncome(e.target.value.replace(/[^\d]/g, ''))}
+                    placeholder="VD: 5000000 (không bắt buộc)"
+                  />
+                  {estimatedIncome && parseInt(estimatedIncome, 10) > 0 && (
+                    <div style={{ fontSize: '0.75rem', color: '#047857', marginTop: '4px', fontWeight: '600' }}>
+                      ≈ {formatIncomeVND(parseInt(estimatedIncome, 10))}
+                    </div>
+                  )}
+                </div>
               </div>
 
               {/* Phần nhập thông tin liệt sỹ – chỉ hiện khi chọn Gia đình liệt sỹ 27/07 */}

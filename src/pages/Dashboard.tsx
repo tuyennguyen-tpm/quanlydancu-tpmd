@@ -3,6 +3,7 @@ import { db, partyDb } from '../services/db';
 import ExcelJS from 'exceljs';
 import { showToast } from '../utils/toast';
 import { formatDateVN } from '../utils/dateUtils';
+import { INCOME_LEVELS, getEffectiveIncomeLevel } from '../utils/incomeUtils';
 
 const Dashboard = () => {
   const isGuest = localStorage.getItem('guest_mode') === 'true';
@@ -111,6 +112,17 @@ const Dashboard = () => {
     normalPctStr: '100.0%',
   });
 
+  const [incomeStats, setIncomeStats] = useState({
+    good: 0,
+    fair: 0,
+    average: 0,
+    near_poor: 0,
+    poor: 0,
+    unclassified: 0,
+    avgEstimatedIncome: 0,
+    estimatedCount: 0,
+  });
+
   const [tdpName, setTdpName] = useState(() => {
     return localStorage.getItem('tdp_name') || 'Quảng Giao';
   });
@@ -217,6 +229,28 @@ const Dashboard = () => {
       const nearPoorH = households.filter(h => h.policy_type === 'near_poor').length;
       const otherH = households.filter(h => h.policy_type === 'policy_family').length;
       const normalH = Math.max(0, households.length - poorH - nearPoorH - otherH);
+
+      // Thống kê phân loại mức thu nhập hộ gia đình (chỉ tính hộ đang cư trú)
+      const incCounts = { good: 0, fair: 0, average: 0, near_poor: 0, poor: 0, unclassified: 0 };
+      let totalEstIncome = 0;
+      let estIncomeCount = 0;
+      activeHouseholds.forEach(h => {
+        const eff = getEffectiveIncomeLevel(h);
+        if (eff && eff in incCounts) {
+          incCounts[eff as keyof typeof incCounts]++;
+        } else {
+          incCounts.unclassified++;
+        }
+        if (h.estimated_income && h.estimated_income > 0) {
+          totalEstIncome += h.estimated_income;
+          estIncomeCount++;
+        }
+      });
+      setIncomeStats({
+        ...incCounts,
+        avgEstimatedIncome: estIncomeCount > 0 ? Math.round(totalEstIncome / estIncomeCount) : 0,
+        estimatedCount: estIncomeCount,
+      });
 
       const tempRes = activeResidents.filter(r => r.status === 'temporary_resident').length;
       const tempAbs = activeResidents.filter(r => r.status === 'temporary_absent').length;
@@ -997,6 +1031,74 @@ const Dashboard = () => {
           </div>
         </div>
 
+      </div>
+
+      {/* PHÂN LOẠI MỨC THU NHẬP HỘ GIA ĐÌNH (NỘI BỘ TDP) */}
+      <div className="card-gov" style={{ marginBottom: '16px' }}>
+        <div className="card-gov-header">
+          <div className="card-title">
+            <span className="title-dot" style={{ background: '#047857' }}></span>
+            Phân loại mức thu nhập hộ gia đình (nội bộ TDP)
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+            {incomeStats.estimatedCount > 0 && (
+              <span style={{ fontSize: '12px', fontWeight: '600', color: '#047857', background: '#ecfdf5', padding: '3px 10px', borderRadius: '999px', border: '1px solid #a7f3d0' }}>
+                Thu nhập BQ ước tính: {formatNumber(incomeStats.avgEstimatedIncome)} đ/người/tháng ({formatNumber(incomeStats.estimatedCount)} hộ)
+              </span>
+            )}
+            <div className="view-all" onClick={() => handleQuickAction('households')}>Cập nhật theo hộ →</div>
+          </div>
+        </div>
+        <div className="card-gov-body" style={{ padding: '14px 18px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))', gap: '10px' }}>
+            {INCOME_LEVELS.map(lvl => {
+              const count = incomeStats[lvl.value];
+              const totalActive = Math.max(1, incomeStats.good + incomeStats.fair + incomeStats.average + incomeStats.near_poor + incomeStats.poor + incomeStats.unclassified);
+              const pct = ((count / totalActive) * 100).toFixed(1);
+              return (
+                <div
+                  key={lvl.value}
+                  title={lvl.hint}
+                  style={{
+                    backgroundColor: lvl.bg,
+                    border: `1px solid ${lvl.border}`,
+                    borderRadius: '10px',
+                    padding: '10px 12px',
+                    textAlign: 'left',
+                  }}
+                >
+                  <div style={{ fontSize: '11.5px', fontWeight: '600', color: lvl.color, marginBottom: '4px' }}>
+                    {lvl.label}
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: '6px' }}>
+                    <span style={{ fontSize: '20px', fontWeight: '800', color: lvl.color }}>{formatNumber(count)}</span>
+                    <span style={{ fontSize: '11px', fontWeight: '600', color: '#64748b' }}>{pct}%</span>
+                  </div>
+                </div>
+              );
+            })}
+            <div
+              title="Các hộ chưa chọn phân loại mức thu nhập"
+              style={{
+                backgroundColor: '#f8fafc',
+                border: '1px dashed #cbd5e1',
+                borderRadius: '10px',
+                padding: '10px 12px',
+                textAlign: 'left',
+              }}
+            >
+              <div style={{ fontSize: '11.5px', fontWeight: '600', color: '#64748b', marginBottom: '4px' }}>
+                Chưa phân loại
+              </div>
+              <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: '6px' }}>
+                <span style={{ fontSize: '20px', fontWeight: '800', color: '#475569' }}>{formatNumber(incomeStats.unclassified)}</span>
+                <span style={{ fontSize: '11px', fontWeight: '600', color: '#64748b' }}>
+                  {((incomeStats.unclassified / Math.max(1, incomeStats.good + incomeStats.fair + incomeStats.average + incomeStats.near_poor + incomeStats.poor + incomeStats.unclassified)) * 100).toFixed(1)}%
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
 
       {/* ROW 3: THREE CARDS */}

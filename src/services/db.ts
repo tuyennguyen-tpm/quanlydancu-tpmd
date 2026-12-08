@@ -836,8 +836,19 @@ export const db = {
             }
           );
           if (allData.length > 0) {
-            await appCache.set(cacheKey, allData);
-            return allData;
+            // Merge local fallback for income_level / estimated_income if DB migration hasn't run yet
+            const incomeFallback = getStorageItem<Record<string, { income_level?: Household['income_level']; estimated_income?: number }>>('household_income_fallback', {});
+            const mergedData = allData.map(h => {
+              const fb = incomeFallback[h.id];
+              if (!fb) return h;
+              return {
+                ...h,
+                income_level: h.income_level ?? fb.income_level,
+                estimated_income: h.estimated_income ?? fb.estimated_income
+              };
+            });
+            await appCache.set(cacheKey, mergedData);
+            return mergedData;
           }
         } catch (e) {
           console.error('Supabase getHouseholds error, falling back to local storage', e);
@@ -866,22 +877,61 @@ export const db = {
       });
       const { data, error } = await supabase.from('households').upsert(payload).select().single();
       if (error) {
-        // Nếu lỗi do cột chưa tồn tại (các cột liệt sỹ chưa được migrate),
-        // thử lại với payload cơ bản không có các cột mới
-        const isMissingColumn = error.message?.toLowerCase().includes('column') || 
-                                 error.code === '42703' ||
-                                 error.message?.toLowerCase().includes('does not exist');
-        if (isMissingColumn) {
-          console.warn('Một số cột mới chưa được tạo trên Supabase. Lưu tạm không có thông tin liệt sỹ. Hãy chạy SQL migration.');
-          const { martyr_name, martyr_object_type, bank_account_number, bank_name,
-                  bank_account_holder, bank_account_holder_cccd, martyr_relation,
-                  ...basePayload } = payload as any;
-          const { data: data2, error: error2 } = await supabase.from('households').upsert(basePayload).select().single();
-          if (error2) {
-            handleDbError('lưu hộ dân', error2);
-            throw new Error(`Không thể lưu hộ dân: ${error2.message}`);
+        // Nếu lỗi do cột chưa tồn tại (cột mức thu nhập hoặc cột liệt sỹ chưa được migrate),
+        // thử lại an toàn không có các cột chưa tồn tại để không làm gián đoạn ứng dụng
+        const isMissingColumnErr = (err: any) =>
+          err?.message?.toLowerCase().includes('column') ||
+          err?.code === '42703' ||
+          err?.code === 'PGRST204' ||
+          err?.message?.toLowerCase().includes('does not exist') ||
+          err?.message?.toLowerCase().includes('schema cache');
+
+        if (isMissingColumnErr(error)) {
+          console.warn('Một số cột mới (mức thu nhập / liệt sỹ) chưa được tạo trên Supabase. Đang lưu an toàn với các cột hiện có.');
+          // Lưu tạm income_level & estimated_income vào fallback cục bộ
+          if (fullHousehold.income_level !== undefined || fullHousehold.estimated_income !== undefined) {
+            const incomeFallback = getStorageItem<Record<string, { income_level?: Household['income_level']; estimated_income?: number }>>('household_income_fallback', {});
+            incomeFallback[fullHousehold.id] = {
+              income_level: fullHousehold.income_level,
+              estimated_income: fullHousehold.estimated_income
+            };
+            setStorageItem('household_income_fallback', incomeFallback);
           }
-          if (data2) return data2;
+
+          // Bước 1: Chỉ bỏ 2 cột thu nhập mới (giữ nguyên các cột liệt sỹ)
+          const { income_level: _il, estimated_income: _ei, ...withoutIncomePayload } = payload as any;
+          const retry1 = await supabase.from('households').upsert(withoutIncomePayload).select().single();
+          let savedRow = retry1.data;
+          let retryError = retry1.error;
+
+          // Bước 2: Nếu vẫn lỗi thiếu cột (chưa migrate cột liệt sỹ), bỏ luôn các cột liệt sỹ
+          if (retryError && isMissingColumnErr(retryError)) {
+            const { martyr_name, martyr_object_type, bank_account_number, bank_name,
+                    bank_account_holder, bank_account_holder_cccd, martyr_relation,
+                    ...basePayload } = withoutIncomePayload;
+            const retry2 = await supabase.from('households').upsert(basePayload).select().single();
+            savedRow = retry2.data;
+            retryError = retry2.error;
+          }
+
+          if (retryError) {
+            handleDbError('lưu hộ dân', retryError);
+            throw new Error(`Không thể lưu hộ dân: ${retryError.message}`);
+          }
+          if (savedRow) {
+            const mergedSaved: Household = {
+              ...savedRow,
+              income_level: savedRow.income_level ?? fullHousehold.income_level,
+              estimated_income: savedRow.estimated_income ?? fullHousehold.estimated_income
+            };
+            const households = getStorageItem<Household[]>('households', seedHouseholds);
+            const index = households.findIndex(h => h.id === household.id);
+            if (index >= 0) households[index] = mergedSaved;
+            else households.push(mergedSaved);
+            setStorageItem('households', households);
+            await appCache.invalidate('households');
+            return mergedSaved;
+          }
         } else {
           handleDbError('lưu hộ dân', error);
           throw new Error(`Không thể lưu hộ dân: ${error.message}`);
@@ -958,8 +1008,24 @@ export const db = {
         const chunk = payload.slice(i, i + chunkSize);
         const { error } = await supabase.from('households').upsert(chunk);
         if (error) {
-          handleDbError('lưu danh sách hộ dân (bulk)', error);
-          throw new Error(`Không thể lưu hộ dân: ${error.message}`);
+          const isMissingCol = error.message?.toLowerCase().includes('column') ||
+            error.code === '42703' ||
+            error.code === 'PGRST204' ||
+            error.message?.toLowerCase().includes('schema cache');
+          if (isMissingCol) {
+            const safeChunk = chunk.map((item: any) => {
+              const { income_level: _il, estimated_income: _ei, ...rest } = item;
+              return rest;
+            });
+            const { error: error2 } = await supabase.from('households').upsert(safeChunk);
+            if (error2) {
+              handleDbError('lưu danh sách hộ dân (bulk)', error2);
+              throw new Error(`Không thể lưu hộ dân: ${error2.message}`);
+            }
+          } else {
+            handleDbError('lưu danh sách hộ dân (bulk)', error);
+            throw new Error(`Không thể lưu hộ dân: ${error.message}`);
+          }
         }
       }
       return true;

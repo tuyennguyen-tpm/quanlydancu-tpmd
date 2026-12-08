@@ -8,6 +8,8 @@ export interface User {
   group_id: string;
 }
 
+export type IncomeLevel = 'poor' | 'near_poor' | 'average' | 'fair' | 'good';
+
 export interface Household {
   id: string;
   household_number: string; // Số sổ hộ khẩu (nếu còn dùng) hoặc mã định danh hộ
@@ -17,6 +19,8 @@ export interface Household {
   latitude?: number;
   longitude?: number;
   policy_type: 'none' | 'poor' | 'near_poor' | 'policy_family' | 'martyr_family' | 'meritorious_family';
+  income_level?: IncomeLevel;        // Phân loại mức thu nhập hộ gia đình (nội bộ TDP)
+  estimated_income?: number;         // Thu nhập bình quân ước tính (VNĐ/người/tháng - tùy chọn)
   fire_safety_group?: string; // Tổ liên gia an toàn PCCC
   self_management_group?: string; // Tổ tự quản
   status?: 'active' | 'moved_out';
