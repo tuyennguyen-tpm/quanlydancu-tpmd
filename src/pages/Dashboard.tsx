@@ -4,6 +4,7 @@ import ExcelJS from 'exceljs';
 import { showToast } from '../utils/toast';
 import { formatDateVN } from '../utils/dateUtils';
 import { INCOME_LEVELS, getEffectiveIncomeLevel } from '../utils/incomeUtils';
+import { getGiftCountInYear } from '../utils/giftUtils';
 
 const Dashboard = () => {
   const isGuest = localStorage.getItem('guest_mode') === 'true';
@@ -121,6 +122,8 @@ const Dashboard = () => {
     unclassified: 0,
     avgEstimatedIncome: 0,
     estimatedCount: 0,
+    totalGiftsThisYear: 0,
+    householdsWithGiftsThisYear: 0,
   });
 
   const [tdpName, setTdpName] = useState(() => {
@@ -230,10 +233,12 @@ const Dashboard = () => {
       const otherH = households.filter(h => h.policy_type === 'policy_family').length;
       const normalH = Math.max(0, households.length - poorH - nearPoorH - otherH);
 
-      // Thống kê phân loại mức thu nhập hộ gia đình (chỉ tính hộ đang cư trú)
+      // Thống kê phân loại mức thu nhập hộ gia đình & số lần nhận quà năm hiện tại (chỉ tính hộ đang cư trú)
       const incCounts = { good: 0, fair: 0, average: 0, near_poor: 0, poor: 0, unclassified: 0 };
       let totalEstIncome = 0;
       let estIncomeCount = 0;
+      let totalGiftsThisYear = 0;
+      let householdsWithGiftsThisYear = 0;
       activeHouseholds.forEach(h => {
         const eff = getEffectiveIncomeLevel(h);
         if (eff && eff in incCounts) {
@@ -245,11 +250,18 @@ const Dashboard = () => {
           totalEstIncome += h.estimated_income;
           estIncomeCount++;
         }
+        const gCount = getGiftCountInYear(h, currentYear);
+        if (gCount > 0) {
+          totalGiftsThisYear += gCount;
+          householdsWithGiftsThisYear++;
+        }
       });
       setIncomeStats({
         ...incCounts,
         avgEstimatedIncome: estIncomeCount > 0 ? Math.round(totalEstIncome / estIncomeCount) : 0,
         estimatedCount: estIncomeCount,
+        totalGiftsThisYear,
+        householdsWithGiftsThisYear,
       });
 
       const tempRes = activeResidents.filter(r => r.status === 'temporary_resident').length;
@@ -1040,7 +1052,10 @@ const Dashboard = () => {
             <span className="title-dot" style={{ background: '#047857' }}></span>
             Phân loại mức thu nhập hộ gia đình (nội bộ TDP)
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+            <span style={{ fontSize: '12px', fontWeight: '600', color: '#b45309', background: '#fffbeb', padding: '3px 10px', borderRadius: '999px', border: '1px solid #fde68a' }}>
+              🎁 Quà năm {currentYear}: {formatNumber(incomeStats.totalGiftsThisYear)} lượt ({formatNumber(incomeStats.householdsWithGiftsThisYear)} hộ)
+            </span>
             {incomeStats.estimatedCount > 0 && (
               <span style={{ fontSize: '12px', fontWeight: '600', color: '#047857', background: '#ecfdf5', padding: '3px 10px', borderRadius: '999px', border: '1px solid #a7f3d0' }}>
                 Thu nhập BQ ước tính: {formatNumber(incomeStats.avgEstimatedIncome)} đ/người/tháng ({formatNumber(incomeStats.estimatedCount)} hộ)

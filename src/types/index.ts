@@ -10,6 +10,15 @@ export interface User {
 
 export type IncomeLevel = 'poor' | 'near_poor' | 'average' | 'fair' | 'good';
 
+export interface GiftRecord {
+  id: string;
+  date: string;       // YYYY-MM-DD
+  occasion: string;   // Dịp tặng quà (Tết Nguyên Đán, 27/7, Mạnh thường quân...)
+  value?: number;     // Giá trị ước tính (VNĐ, tùy chọn)
+  donor?: string;     // Nguồn tặng (UBND Phường, TDP, Mạnh thường quân...)
+  note?: string;      // Ghi chú chi tiết (VD: 10kg gạo + 300k)
+}
+
 export interface Household {
   id: string;
   household_number: string; // Số sổ hộ khẩu (nếu còn dùng) hoặc mã định danh hộ
@@ -21,6 +30,7 @@ export interface Household {
   policy_type: 'none' | 'poor' | 'near_poor' | 'policy_family' | 'martyr_family' | 'meritorious_family';
   income_level?: IncomeLevel;        // Phân loại mức thu nhập hộ gia đình (nội bộ TDP)
   estimated_income?: number;         // Thu nhập bình quân ước tính (VNĐ/người/tháng - tùy chọn)
+  gift_history?: GiftRecord[];       // Lịch sử nhận quà theo năm (tự động đếm số lần trong năm)
   fire_safety_group?: string; // Tổ liên gia an toàn PCCC
   self_management_group?: string; // Tổ tự quản
   status?: 'active' | 'moved_out';

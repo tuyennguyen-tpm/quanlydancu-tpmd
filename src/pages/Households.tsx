@@ -15,13 +15,15 @@ import {
   UserPlus,
   FileSpreadsheet,
   Filter,
-  LogOut
+  LogOut,
+  Gift
 } from 'lucide-react';
 import { db, generateUUID } from '../services/db';
 import { showToast } from '../utils/toast';
 import { formatDateVN, autoFormatDateInput } from '../utils/dateUtils';
-import type { Household, IncomeLevel, Resident } from '../types';
+import type { GiftRecord, Household, IncomeLevel, Resident } from '../types';
 import { INCOME_LEVELS, INCOME_LEVEL_MAP, getEffectiveIncomeLevel, formatIncomeVND } from '../utils/incomeUtils';
+import { GIFT_OCCASION_PRESETS, getGiftCountInYear, getGiftHistory, getGiftsByYear, getGiftYears, getTotalGiftValueInYear } from '../utils/giftUtils';
 import ExcelJS from 'exceljs';
 import { VoiceInputButton } from '../components/VoiceInputButton';
 import { parseCoordinatesFromText } from '../utils/geoUtils';
@@ -126,6 +128,8 @@ const Households = () => {
 
   const [policyFilter, setPolicyFilter] = useState<string>('all');
   const [incomeFilter, setIncomeFilter] = useState<string>('all');
+  const [giftFilter, setGiftFilter] = useState<string>('all');
+  const currentGiftYear = new Date().getFullYear();
   const [groupFilter, setGroupFilter] = useState<string>('all');
   const [tdpList, setTdpList] = useState<any[]>([]);
   const [tdpFilter, setTdpFilter] = useState<string>('all');
@@ -134,7 +138,7 @@ const Households = () => {
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm, policyFilter, incomeFilter, groupFilter, tdpFilter]);
+  }, [searchTerm, policyFilter, incomeFilter, giftFilter, groupFilter, tdpFilter]);
   
   // Modals state
   const [isFormOpen, setIsFormOpen] = useState(false);
@@ -269,6 +273,87 @@ const Households = () => {
   const [isTransferModalOpen, setIsTransferModalOpen] = useState(false);
   const [transferTargetHousehold, setTransferTargetHousehold] = useState<Household | null>(null);
   const [transferDestination, setTransferDestination] = useState('');
+
+  // State cho Quản lý số lần nhận quà trong năm
+  const [giftModalHousehold, setGiftModalHousehold] = useState<Household | null>(null);
+  const [giftSelectedYear, setGiftSelectedYear] = useState<string>(String(new Date().getFullYear()));
+  const [giftDate, setGiftDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
+  const [giftOccasion, setGiftOccasion] = useState<string>('');
+  const [giftDonor, setGiftDonor] = useState<string>('');
+  const [giftValue, setGiftValue] = useState<string>('');
+  const [giftNote, setGiftNote] = useState<string>('');
+  const [isSavingGift, setIsSavingGift] = useState<boolean>(false);
+
+  const handleOpenGiftModal = (h: Household) => {
+    setGiftModalHousehold(h);
+    setGiftSelectedYear(String(currentGiftYear));
+    setGiftDate(new Date().toISOString().slice(0, 10));
+    setGiftOccasion('');
+    setGiftDonor('');
+    setGiftValue('');
+    setGiftNote('');
+    setActiveMenuId(null);
+  };
+
+  const handleAddGiftRecord = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!giftModalHousehold) return;
+    const occasionTrim = giftOccasion.trim();
+    if (!occasionTrim) {
+      showToast('Vui lòng chọn hoặc nhập dịp tặng quà!', 'warning');
+      return;
+    }
+    const parsedVal = giftValue.trim() ? parseInt(giftValue.replace(/\D/g, ''), 10) : NaN;
+    const newRecord: GiftRecord = {
+      id: generateUUID(),
+      date: giftDate || new Date().toISOString().slice(0, 10),
+      occasion: occasionTrim,
+      donor: giftDonor.trim() || undefined,
+      value: !isNaN(parsedVal) && parsedVal > 0 ? parsedVal : undefined,
+      note: giftNote.trim() || undefined,
+    };
+
+    try {
+      setIsSavingGift(true);
+      const nextHistory = [newRecord, ...getGiftHistory(giftModalHousehold)];
+      const updatedHousehold: Household = {
+        ...giftModalHousehold,
+        gift_history: nextHistory,
+      };
+      await db.saveHousehold(updatedHousehold);
+      setHouseholds(prev => prev.map(item => item.id === updatedHousehold.id ? updatedHousehold : item));
+      setGiftModalHousehold(updatedHousehold);
+      setGiftOccasion('');
+      setGiftDonor('');
+      setGiftValue('');
+      setGiftNote('');
+      showToast('Đã ghi nhận lượt nhận quà thành công!', 'success');
+    } catch (err: any) {
+      showToast(err?.message || 'Lỗi khi lưu lượt nhận quà.', 'danger');
+    } finally {
+      setIsSavingGift(false);
+    }
+  };
+
+  const handleDeleteGiftRecord = async (recordId: string) => {
+    if (!giftModalHousehold) return;
+    try {
+      setIsSavingGift(true);
+      const nextHistory = getGiftHistory(giftModalHousehold).filter(g => g.id !== recordId);
+      const updatedHousehold: Household = {
+        ...giftModalHousehold,
+        gift_history: nextHistory,
+      };
+      await db.saveHousehold(updatedHousehold);
+      setHouseholds(prev => prev.map(item => item.id === updatedHousehold.id ? updatedHousehold : item));
+      setGiftModalHousehold(updatedHousehold);
+      showToast('Đã xóa lượt nhận quà!', 'success');
+    } catch (err: any) {
+      showToast(err?.message || 'Lỗi khi xóa lượt nhận quà.', 'danger');
+    } finally {
+      setIsSavingGift(false);
+    }
+  };
 
   // New Head of Household details (for quick add)
   const [createNewHead, setCreateNewHead] = useState(false);
@@ -628,6 +713,7 @@ const Households = () => {
         policy_type: policyType,
         income_level: finalIncomeLevel,
         estimated_income: !isNaN(parsedEstimatedIncome) && parsedEstimatedIncome > 0 ? parsedEstimatedIncome : undefined,
+        gift_history: editingHousehold?.gift_history,
         fire_safety_group: fireSafetyGroup || undefined,
         self_management_group: selfManagementGroup || undefined,
         // Thông tin liệt sỹ 27/07
@@ -1734,11 +1820,21 @@ const Households = () => {
       return eff === incomeFilter;
     })();
 
+    // Lọc theo số lần nhận quà trong năm hiện tại
+    const matchesGift = (() => {
+      if (giftFilter === 'all') return true;
+      const count = getGiftCountInYear(h, currentGiftYear);
+      if (giftFilter === 'none_this_year') return count === 0;
+      if (giftFilter === 'has_this_year') return count >= 1;
+      if (giftFilter === 'two_plus_this_year') return count >= 2;
+      return true;
+    })();
+
     // Phân quyền lọc: tài khoản phường thì lọc theo tổ dân phố, tài khoản TDP thì lọc theo tổ
     const matchesTdp = !isWardAdmin || tdpFilter === 'all' || h.user_id === tdpFilter;
     const matchesGroup = isWardAdmin || groupFilter === 'all' || h.self_management_group === groupFilter;
 
-    return matchesSearch && matchesPolicy && matchesIncome && matchesTdp && matchesGroup;
+    return matchesSearch && matchesPolicy && matchesIncome && matchesGift && matchesTdp && matchesGroup;
   }).sort((a, b) => {
     // Sắp xếp theo số của Số sổ hộ khẩu (vd: HH000001 -> 1)
     const numA = parseInt(a.household_number.replace(/\D/g, '') || '0', 10);
@@ -1746,7 +1842,7 @@ const Households = () => {
     if (numA !== numB) return numA - numB;
     // Fallback nếu trùng số
     return a.id.localeCompare(b.id);
-  }), [households, residents, residentsByHouseholdMap, searchTerm, policyFilter, incomeFilter, groupFilter, isWardAdmin, tdpFilter]);
+  }), [households, residents, residentsByHouseholdMap, searchTerm, policyFilter, incomeFilter, giftFilter, currentGiftYear, groupFilter, isWardAdmin, tdpFilter]);
 
   const stats = useMemo(() => {
     const totalH = filteredHouseholds.length;
@@ -2407,6 +2503,31 @@ const Households = () => {
             </select>
           </div>
 
+          {/* Dropdown lọc Số lần nhận quà trong năm */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <select
+              value={giftFilter}
+              onChange={(e) => setGiftFilter(e.target.value)}
+              title={`Lọc hộ theo số lần nhận quà trong năm ${currentGiftYear}`}
+              style={{
+                padding: '6px 12px',
+                borderRadius: '8px',
+                border: '1.5px solid var(--border)',
+                backgroundColor: giftFilter !== 'all' ? '#fffbeb' : '#fff',
+                color: giftFilter !== 'all' ? '#b45309' : 'var(--text-main)',
+                fontWeight: giftFilter !== 'all' ? '700' : '500',
+                fontSize: '0.85rem',
+                cursor: 'pointer',
+                minWidth: '145px'
+              }}
+            >
+              <option value="all">🎁 Quà năm {currentGiftYear}</option>
+              <option value="none_this_year">Chưa nhận quà {currentGiftYear}</option>
+              <option value="has_this_year">Đã nhận ≥ 1 lần ({currentGiftYear})</option>
+              <option value="two_plus_this_year">Đã nhận ≥ 2 lần ({currentGiftYear})</option>
+            </select>
+          </div>
+
           {isWardAdmin ? (
             /* Dropdown lọc Tổ dân phố (tài khoản phường) */
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -2605,62 +2726,84 @@ const Households = () => {
                     </span>
                   </div>
                 )}
-                {(h.self_management_group || h.fire_safety_group || getEffectiveIncomeLevel(h) || h.estimated_income) && (
-                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '8px', borderTop: '1px dashed var(--border)', paddingTop: '8px' }}>
-                    {h.self_management_group && (
-                      <span style={{ fontSize: '0.72rem', backgroundColor: '#f0fdf4', color: '#166534', padding: '2px 8px', borderRadius: '4px', border: '1px solid #bbf7d0', fontWeight: '600' }}>
-                        👥 {h.self_management_group}
-                      </span>
-                    )}
-                    {h.fire_safety_group && (
-                      <span style={{ fontSize: '0.72rem', backgroundColor: '#fef2f2', color: '#991b1b', padding: '2px 8px', borderRadius: '4px', border: '1px solid #fecaca', fontWeight: '600' }}>
-                        🔥 {h.fire_safety_group}
-                      </span>
-                    )}
-                    {(() => {
-                      const effIncome = getEffectiveIncomeLevel(h);
-                      // Tránh lặp nhãn với Hộ nghèo / Cận nghèo đã hiện ở card-footer, trừ khi có thu nhập ước tính
-                      const showLevelBadge = effIncome && !(effIncome === 'poor' && h.policy_type === 'poor') && !(effIncome === 'near_poor' && h.policy_type === 'near_poor');
-                      const meta = effIncome ? INCOME_LEVEL_MAP[effIncome] : null;
-                      return (
-                        <>
-                          {showLevelBadge && meta && (
-                            <span
-                              title={meta.hint}
-                              style={{
-                                fontSize: '0.72rem',
-                                backgroundColor: meta.bg,
-                                color: meta.color,
-                                padding: '2px 8px',
-                                borderRadius: '4px',
-                                border: `1px solid ${meta.border}`,
-                                fontWeight: '600'
-                              }}
-                            >
-                              💰 {meta.label}
-                            </span>
-                          )}
-                          {h.estimated_income && h.estimated_income > 0 ? (
-                            <span
-                              title="Thu nhập bình quân ước tính (VNĐ/người/tháng)"
-                              style={{
-                                fontSize: '0.72rem',
-                                backgroundColor: '#f8fafc',
-                                color: '#334155',
-                                padding: '2px 8px',
-                                borderRadius: '4px',
-                                border: '1px solid #cbd5e1',
-                                fontWeight: '600'
-                              }}
-                            >
-                              ≈ {formatIncomeVND(h.estimated_income)}
-                            </span>
-                          ) : null}
-                        </>
-                      );
-                    })()}
-                  </div>
-                )}
+                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '8px', borderTop: '1px dashed var(--border)', paddingTop: '8px', alignItems: 'center' }}>
+                  {h.self_management_group && (
+                    <span style={{ fontSize: '0.72rem', backgroundColor: '#f0fdf4', color: '#166534', padding: '2px 8px', borderRadius: '4px', border: '1px solid #bbf7d0', fontWeight: '600' }}>
+                      👥 {h.self_management_group}
+                    </span>
+                  )}
+                  {h.fire_safety_group && (
+                    <span style={{ fontSize: '0.72rem', backgroundColor: '#fef2f2', color: '#991b1b', padding: '2px 8px', borderRadius: '4px', border: '1px solid #fecaca', fontWeight: '600' }}>
+                      🔥 {h.fire_safety_group}
+                    </span>
+                  )}
+                  {(() => {
+                    const effIncome = getEffectiveIncomeLevel(h);
+                    // Tránh lặp nhãn với Hộ nghèo / Cận nghèo đã hiện ở card-footer, trừ khi có thu nhập ước tính
+                    const showLevelBadge = effIncome && !(effIncome === 'poor' && h.policy_type === 'poor') && !(effIncome === 'near_poor' && h.policy_type === 'near_poor');
+                    const meta = effIncome ? INCOME_LEVEL_MAP[effIncome] : null;
+                    const giftCount = getGiftCountInYear(h, currentGiftYear);
+                    return (
+                      <>
+                        {showLevelBadge && meta && (
+                          <span
+                            title={meta.hint}
+                            style={{
+                              fontSize: '0.72rem',
+                              backgroundColor: meta.bg,
+                              color: meta.color,
+                              padding: '2px 8px',
+                              borderRadius: '4px',
+                              border: `1px solid ${meta.border}`,
+                              fontWeight: '600'
+                            }}
+                          >
+                            💰 {meta.label}
+                          </span>
+                        )}
+                        {h.estimated_income && h.estimated_income > 0 ? (
+                          <span
+                            title="Thu nhập bình quân ước tính (VNĐ/người/tháng)"
+                            style={{
+                              fontSize: '0.72rem',
+                              backgroundColor: '#f8fafc',
+                              color: '#334155',
+                              padding: '2px 8px',
+                              borderRadius: '4px',
+                              border: '1px solid #cbd5e1',
+                              fontWeight: '600'
+                            }}
+                          >
+                            ≈ {formatIncomeVND(h.estimated_income)}
+                          </span>
+                        ) : null}
+                        <button
+                          type="button"
+                          onClick={() => handleOpenGiftModal(h)}
+                          title={`Xem hoặc ghi nhận lượt nhận quà năm ${currentGiftYear}`}
+                          style={{
+                            fontSize: '0.72rem',
+                            backgroundColor: giftCount > 0 ? '#fffbeb' : '#f8fafc',
+                            color: giftCount > 0 ? '#b45309' : '#64748b',
+                            padding: '2px 8px',
+                            borderRadius: '4px',
+                            border: giftCount > 0 ? '1px solid #fcd34d' : '1px dashed #cbd5e1',
+                            fontWeight: '600',
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px'
+                          }}
+                        >
+                          <Gift size={12} />
+                          {giftCount > 0
+                            ? `Quà ${currentGiftYear}: ${giftCount} lần`
+                            : (isGuest ? `Quà ${currentGiftYear}: 0 lần` : `+ Quà ${currentGiftYear}`)}
+                        </button>
+                      </>
+                    );
+                  })()}
+                </div>
               </div>
 
               <div className="card-footer">
@@ -3869,6 +4012,273 @@ const Households = () => {
           </div>
         </div>
       )}
+
+      {/* Modal Quản lý lịch sử & số lần nhận quà trong năm */}
+      {giftModalHousehold && (() => {
+        const yearsList = getGiftYears(giftModalHousehold);
+        const yearGifts = giftSelectedYear === 'all'
+          ? [...getGiftHistory(giftModalHousehold)].sort((a, b) => (b.date || '').localeCompare(a.date || ''))
+          : getGiftsByYear(giftModalHousehold, parseInt(giftSelectedYear, 10));
+        const currentYearCount = getGiftCountInYear(giftModalHousehold, currentGiftYear);
+        const currentYearTotalVal = getTotalGiftValueInYear(giftModalHousehold, currentGiftYear);
+
+        return (
+          <div className="modal-overlay" onClick={() => setGiftModalHousehold(null)}>
+            <div
+              className="modal-content"
+              style={{ maxWidth: '580px', width: '95%' }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="modal-header">
+                <h2 style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#b45309', margin: 0, fontSize: '1.1rem' }}>
+                  <Gift size={20} /> Lịch sử nhận quà hộ gia đình
+                </h2>
+                <button className="close-btn" onClick={() => setGiftModalHousehold(null)}><X size={20} /></button>
+              </div>
+
+              <div style={{ padding: '16px 20px', maxHeight: '78vh', overflowY: 'auto' }}>
+                {/* Tóm tắt hộ & tổng số lần năm hiện tại */}
+                <div style={{
+                  backgroundColor: '#fffbeb',
+                  border: '1px solid #fde68a',
+                  borderRadius: '10px',
+                  padding: '12px 14px',
+                  marginBottom: '16px',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '10px'
+                }}>
+                  <div>
+                    <div style={{ fontWeight: '700', fontSize: '0.96rem', color: '#1e293b' }}>
+                      Hộ ông/bà: {getHeadName(giftModalHousehold)}
+                    </div>
+                    <div style={{ fontSize: '0.82rem', color: '#64748b', marginTop: '2px' }}>
+                      Sổ: {giftModalHousehold.household_number} • {giftModalHousehold.address}
+                    </div>
+                  </div>
+                  <div style={{ textAlign: 'right' }}>
+                    <div style={{ fontSize: '0.78rem', color: '#92400e', fontWeight: '600' }}>Năm {currentGiftYear}</div>
+                    <div style={{ fontSize: '1.15rem', fontWeight: '800', color: '#b45309' }}>
+                      {currentYearCount} lần nhận quà
+                    </div>
+                    {currentYearTotalVal > 0 && (
+                      <div style={{ fontSize: '0.75rem', color: '#78350f', fontWeight: '600' }}>
+                        Tổng giá trị: {formatNumber(currentYearTotalVal)} đ
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Form ghi nhận nhanh */}
+                {!isGuest && (
+                  <form
+                    onSubmit={handleAddGiftRecord}
+                    style={{
+                      backgroundColor: '#f8fafc',
+                      border: '1px solid #e2e8f0',
+                      borderRadius: '10px',
+                      padding: '14px',
+                      marginBottom: '16px'
+                    }}
+                  >
+                    <div style={{ fontWeight: '700', fontSize: '0.88rem', color: '#1e293b', marginBottom: '10px' }}>
+                      + Ghi nhận đợt nhận quà mới
+                    </div>
+
+                    {/* Gợi ý nhanh các dịp phổ biến */}
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '10px' }}>
+                      {GIFT_OCCASION_PRESETS.map(preset => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => setGiftOccasion(preset)}
+                          style={{
+                            fontSize: '0.75rem',
+                            padding: '3px 9px',
+                            borderRadius: '999px',
+                            border: giftOccasion === preset ? '1.5px solid #d97706' : '1px solid #cbd5e1',
+                            backgroundColor: giftOccasion === preset ? '#fef3c7' : '#fff',
+                            color: giftOccasion === preset ? '#92400e' : '#475569',
+                            fontWeight: giftOccasion === preset ? '700' : '500',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          {preset}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="form-row">
+                      <div className="form-group" style={{ marginBottom: '10px' }}>
+                        <label>Dịp / Tên đợt quà *</label>
+                        <input
+                          type="text"
+                          value={giftOccasion}
+                          onChange={(e) => setGiftOccasion(e.target.value)}
+                          placeholder="VD: Tết Nguyên Đán, Quà 27/7..."
+                          required
+                        />
+                      </div>
+                      <div className="form-group" style={{ marginBottom: '10px' }}>
+                        <label>Ngày nhận</label>
+                        <input
+                          type="date"
+                          value={giftDate}
+                          onChange={(e) => setGiftDate(e.target.value)}
+                          required
+                        />
+                      </div>
+                    </div>
+
+                    <div className="form-row">
+                      <div className="form-group" style={{ marginBottom: '10px' }}>
+                        <label>Nguồn tặng (tùy chọn)</label>
+                        <input
+                          type="text"
+                          value={giftDonor}
+                          onChange={(e) => setGiftDonor(e.target.value)}
+                          placeholder="VD: UBND Phường, TDP, Mạnh thường quân..."
+                        />
+                      </div>
+                      <div className="form-group" style={{ marginBottom: '10px' }}>
+                        <label>Giá trị ước tính (VNĐ - tùy chọn)</label>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          value={giftValue}
+                          onChange={(e) => setGiftValue(e.target.value.replace(/[^\d]/g, ''))}
+                          placeholder="VD: 500000"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="form-group" style={{ marginBottom: '12px' }}>
+                      <label>Ghi chú quà (tùy chọn)</label>
+                      <input
+                        type="text"
+                        value={giftNote}
+                        onChange={(e) => setGiftNote(e.target.value)}
+                        placeholder="VD: 10kg gạo + 300.000đ tiền mặt..."
+                      />
+                    </div>
+
+                    <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                      <button
+                        type="submit"
+                        disabled={isSavingGift}
+                        className="btn btn-primary"
+                        style={{ backgroundColor: '#d97706', borderColor: '#d97706', color: '#fff', padding: '7px 16px' }}
+                      >
+                        {isSavingGift ? 'Đang lưu...' : '+ Ghi nhận nhận quà'}
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {/* Danh sách lịch sử theo năm */}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', gap: '8px' }}>
+                  <div style={{ fontWeight: '700', fontSize: '0.88rem', color: '#334155' }}>
+                    Danh sách các lần đã nhận ({yearGifts.length})
+                  </div>
+                  <select
+                    value={giftSelectedYear}
+                    onChange={(e) => setGiftSelectedYear(e.target.value)}
+                    style={{
+                      padding: '4px 10px',
+                      borderRadius: '6px',
+                      border: '1px solid #cbd5e1',
+                      fontSize: '0.82rem',
+                      fontWeight: '600',
+                      color: '#334155',
+                      backgroundColor: '#fff'
+                    }}
+                  >
+                    {yearsList.map(y => (
+                      <option key={y} value={String(y)}>Năm {y}</option>
+                    ))}
+                    <option value="all">Tất cả các năm</option>
+                  </select>
+                </div>
+
+                {yearGifts.length === 0 ? (
+                  <div style={{
+                    textAlign: 'center',
+                    padding: '20px',
+                    color: '#64748b',
+                    fontSize: '0.85rem',
+                    backgroundColor: '#f8fafc',
+                    borderRadius: '8px',
+                    border: '1px dashed #cbd5e1'
+                  }}>
+                    Chưa có lượt nhận quà nào {giftSelectedYear === 'all' ? '' : `trong năm ${giftSelectedYear}`}.
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    {yearGifts.map((item, idx) => (
+                      <div
+                        key={item.id || idx}
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'flex-start',
+                          gap: '10px',
+                          padding: '10px 12px',
+                          borderRadius: '8px',
+                          border: '1px solid #e2e8f0',
+                          backgroundColor: '#fff'
+                        }}
+                      >
+                        <div style={{ flex: 1 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                            <span style={{ fontWeight: '700', fontSize: '0.88rem', color: '#1e293b' }}>
+                              🎁 {item.occasion}
+                            </span>
+                            <span style={{ fontSize: '0.75rem', color: '#64748b', backgroundColor: '#f1f5f9', padding: '1px 7px', borderRadius: '4px' }}>
+                              {formatToDisplayDate(item.date)}
+                            </span>
+                            {item.value && item.value > 0 ? (
+                              <span style={{ fontSize: '0.75rem', fontWeight: '700', color: '#b45309', backgroundColor: '#fef3c7', padding: '1px 7px', borderRadius: '4px' }}>
+                                {formatNumber(item.value)} đ
+                              </span>
+                            ) : null}
+                          </div>
+                          {(item.donor || item.note) && (
+                            <div style={{ fontSize: '0.8rem', color: '#475569', marginTop: '4px' }}>
+                              {item.donor ? <span>Nguồn: <strong>{item.donor}</strong></span> : null}
+                              {item.donor && item.note ? ' • ' : ''}
+                              {item.note ? <span>{item.note}</span> : null}
+                            </div>
+                          )}
+                        </div>
+                        {!isGuest && (
+                          <button
+                            type="button"
+                            disabled={isSavingGift}
+                            onClick={() => handleDeleteGiftRecord(item.id)}
+                            title="Xóa lượt nhận quà này"
+                            style={{
+                              background: 'none',
+                              border: 'none',
+                              color: '#dc2626',
+                              cursor: 'pointer',
+                              padding: '4px',
+                              borderRadius: '4px'
+                            }}
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       <style>{`
         .households-page { animation: fadeIn 0.4s ease-out; }
