@@ -836,18 +836,22 @@ export const db = {
             }
           );
           if (allData.length > 0) {
-            // Merge local fallback for income_level / estimated_income / gift_history if DB migrations haven't run yet
+            // Merge local fallback for income_level / estimated_income / gift_history / is_away_household if DB migrations haven't run yet
             const incomeFallback = getStorageItem<Record<string, { income_level?: Household['income_level']; estimated_income?: number }>>('household_income_fallback', {});
             const giftFallback = getStorageItem<Record<string, Household['gift_history']>>('household_gift_fallback', {});
+            const awayFallback = getStorageItem<Record<string, { is_away_household?: boolean; away_note?: string }>>('household_away_fallback', {});
             const mergedData = allData.map(h => {
               const fb = incomeFallback[h.id];
               const gFb = giftFallback[h.id];
-              if (!fb && !gFb) return h;
+              const aFb = awayFallback[h.id];
+              if (!fb && !gFb && !aFb) return h;
               return {
                 ...h,
                 income_level: h.income_level ?? fb?.income_level,
                 estimated_income: h.estimated_income ?? fb?.estimated_income,
-                gift_history: Array.isArray(h.gift_history) ? h.gift_history : (gFb ?? h.gift_history)
+                gift_history: Array.isArray(h.gift_history) ? h.gift_history : (gFb ?? h.gift_history),
+                is_away_household: typeof h.is_away_household === 'boolean' ? h.is_away_household : (aFb?.is_away_household ?? h.is_away_household),
+                away_note: h.away_note ?? aFb?.away_note
               };
             });
             await appCache.set(cacheKey, mergedData);
@@ -890,8 +894,8 @@ export const db = {
           err?.message?.toLowerCase().includes('schema cache');
 
         if (isMissingColumnErr(error)) {
-          console.warn('Một số cột mới (quà tặng / mức thu nhập / liệt sỹ) chưa được tạo trên Supabase. Đang lưu an toàn với các cột hiện có.');
-          // Lưu tạm income_level, estimated_income & gift_history vào fallback cục bộ
+          console.warn('Một số cột mới (vắng mặt / quà tặng / mức thu nhập / liệt sỹ) chưa được tạo trên Supabase. Đang lưu an toàn với các cột hiện có.');
+          // Lưu tạm các trường mới vào fallback cục bộ
           if (fullHousehold.income_level !== undefined || fullHousehold.estimated_income !== undefined) {
             const incomeFallback = getStorageItem<Record<string, { income_level?: Household['income_level']; estimated_income?: number }>>('household_income_fallback', {});
             incomeFallback[fullHousehold.id] = {
@@ -905,12 +909,30 @@ export const db = {
             giftFallback[fullHousehold.id] = fullHousehold.gift_history;
             setStorageItem('household_gift_fallback', giftFallback);
           }
+          if (fullHousehold.is_away_household !== undefined || fullHousehold.away_note !== undefined) {
+            const awayFallback = getStorageItem<Record<string, { is_away_household?: boolean; away_note?: string }>>('household_away_fallback', {});
+            awayFallback[fullHousehold.id] = {
+              is_away_household: fullHousehold.is_away_household,
+              away_note: fullHousehold.away_note
+            };
+            setStorageItem('household_away_fallback', awayFallback);
+          }
 
-          // Bước 1: Chỉ bỏ cột gift_history (giữ nguyên các cột thu nhập và liệt sỹ)
-          const { gift_history: _gh, ...withoutGiftPayload } = payload as any;
-          const retry0 = await supabase.from('households').upsert(withoutGiftPayload).select().single();
-          let savedRow = retry0.data;
-          let retryError = retry0.error;
+          // Bước 0: Chỉ bỏ 2 cột vắng mặt cả hộ (giữ nguyên quà tặng, thu nhập, liệt sỹ)
+          const { is_away_household: _iah, away_note: _an, ...withoutAwayPayload } = payload as any;
+          const retryAway = await supabase.from('households').upsert(withoutAwayPayload).select().single();
+          let savedRow = retryAway.data;
+          let retryError = retryAway.error;
+
+          // Bước 1: Nếu vẫn lỗi thiếu cột, bỏ tiếp cột gift_history
+          let withoutGiftPayload = withoutAwayPayload;
+          if (retryError && isMissingColumnErr(retryError)) {
+            const { gift_history: _gh, ...rest } = withoutAwayPayload;
+            withoutGiftPayload = rest;
+            const retry0 = await supabase.from('households').upsert(withoutGiftPayload).select().single();
+            savedRow = retry0.data;
+            retryError = retry0.error;
+          }
 
           // Bước 2: Nếu vẫn lỗi thiếu cột, bỏ tiếp 2 cột thu nhập mới
           let withoutIncomePayload = withoutGiftPayload;
@@ -941,7 +963,9 @@ export const db = {
               ...savedRow,
               income_level: savedRow.income_level ?? fullHousehold.income_level,
               estimated_income: savedRow.estimated_income ?? fullHousehold.estimated_income,
-              gift_history: Array.isArray(savedRow.gift_history) ? savedRow.gift_history : fullHousehold.gift_history
+              gift_history: Array.isArray(savedRow.gift_history) ? savedRow.gift_history : fullHousehold.gift_history,
+              is_away_household: typeof savedRow.is_away_household === 'boolean' ? savedRow.is_away_household : fullHousehold.is_away_household,
+              away_note: savedRow.away_note ?? fullHousehold.away_note
             };
             const households = getStorageItem<Household[]>('households', seedHouseholds);
             const index = households.findIndex(h => h.id === household.id);
@@ -1033,7 +1057,7 @@ export const db = {
             error.message?.toLowerCase().includes('schema cache');
           if (isMissingCol) {
             const safeChunk = chunk.map((item: any) => {
-              const { income_level: _il, estimated_income: _ei, gift_history: _gh, ...rest } = item;
+              const { income_level: _il, estimated_income: _ei, gift_history: _gh, is_away_household: _iah, away_note: _an, ...rest } = item;
               return rest;
             });
             const { error: error2 } = await supabase.from('households').upsert(safeChunk);

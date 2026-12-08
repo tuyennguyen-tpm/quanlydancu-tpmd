@@ -129,6 +129,7 @@ const Households = () => {
   const [policyFilter, setPolicyFilter] = useState<string>('all');
   const [incomeFilter, setIncomeFilter] = useState<string>('all');
   const [giftFilter, setGiftFilter] = useState<string>('all');
+  const [awayFilter, setAwayFilter] = useState<string>('all');
   const currentGiftYear = new Date().getFullYear();
   const [groupFilter, setGroupFilter] = useState<string>('all');
   const [tdpList, setTdpList] = useState<any[]>([]);
@@ -138,7 +139,7 @@ const Households = () => {
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm, policyFilter, incomeFilter, giftFilter, groupFilter, tdpFilter]);
+  }, [searchTerm, policyFilter, incomeFilter, giftFilter, awayFilter, groupFilter, tdpFilter]);
   
   // Modals state
   const [isFormOpen, setIsFormOpen] = useState(false);
@@ -371,6 +372,9 @@ const Households = () => {
   const [policyType, setPolicyType] = useState<'none' | 'poor' | 'near_poor' | 'policy_family' | 'martyr_family' | 'meritorious_family'>('none');
   const [incomeLevel, setIncomeLevel] = useState<IncomeLevel | ''>('');
   const [estimatedIncome, setEstimatedIncome] = useState('');
+  const [isAwayHousehold, setIsAwayHousehold] = useState(false);
+  const [awayNote, setAwayNote] = useState('');
+  const [syncMembersAway, setSyncMembersAway] = useState(true);
   const [headId, setHeadId] = useState('');
   const [lat, setLat] = useState('19.7420');
   const [lng, setLng] = useState('105.9230');
@@ -610,6 +614,9 @@ const Households = () => {
     setPolicyType('none');
     setIncomeLevel('');
     setEstimatedIncome('');
+    setIsAwayHousehold(false);
+    setAwayNote('');
+    setSyncMembersAway(true);
     setHeadId('');
     setQuickCoordInput('');
     setLat('');
@@ -641,6 +648,9 @@ const Households = () => {
     setPolicyType(h.policy_type);
     setIncomeLevel(getEffectiveIncomeLevel(h));
     setEstimatedIncome(h.estimated_income ? String(h.estimated_income) : '');
+    setIsAwayHousehold(Boolean(h.is_away_household));
+    setAwayNote(h.away_note || '');
+    setSyncMembersAway(true);
     setHeadId(h.head_of_household_id || '');
     setQuickCoordInput('');
     setLat(h.latitude !== undefined && h.latitude !== null ? h.latitude.toString() : '');
@@ -663,6 +673,56 @@ const Households = () => {
     setNewHeadOccupation('');
     setIsFormOpen(true);
     setActiveMenuId(null);
+  };
+
+  const syncHouseholdMembersPresence = async (hhId: string, markAway: boolean): Promise<number> => {
+    const members = residents.filter(
+      r => r.household_id === hhId && r.status !== 'deceased' && r.status !== 'moved_out'
+    );
+    const targetFrom = markAway ? 'resident' : 'temporary_absent';
+    const targetTo = markAway ? 'temporary_absent' : 'resident';
+    const toUpdate = members.filter(m => m.status === targetFrom);
+    if (toUpdate.length === 0) return 0;
+
+    for (const m of toUpdate) {
+      await db.saveResident({ ...m, status: targetTo });
+    }
+    setResidents(prev => prev.map(r => (
+      r.household_id === hhId && r.status === targetFrom ? { ...r, status: targetTo } : r
+    )));
+    return toUpdate.length;
+  };
+
+  const handleToggleAwayHousehold = async (h: Household) => {
+    const nextAway = !h.is_away_household;
+    setActiveMenuId(null);
+    try {
+      const updated: Household = {
+        ...h,
+        is_away_household: nextAway,
+        away_note: nextAway ? h.away_note : undefined,
+      };
+      await db.saveHousehold(updated);
+      setHouseholds(prev => prev.map(item => item.id === updated.id ? updated : item));
+      const syncedCount = await syncHouseholdMembersPresence(h.id, nextAway);
+      if (nextAway) {
+        showToast(
+          syncedCount > 0
+            ? `Đã đánh dấu hộ đi làm ăn xa và chuyển ${syncedCount} nhân khẩu sang Tạm vắng!`
+            : 'Đã đánh dấu hộ đi làm ăn xa (vắng mặt tại địa phương)!',
+          'success'
+        );
+      } else {
+        showToast(
+          syncedCount > 0
+            ? `Đã đánh dấu hộ về địa phương và chuyển ${syncedCount} nhân khẩu sang Thường trú!`
+            : 'Đã bỏ đánh dấu đi làm ăn xa!',
+          'success'
+        );
+      }
+    } catch (err: any) {
+      showToast(err?.message || 'Lỗi khi cập nhật trạng thái vắng mặt.', 'danger');
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -714,6 +774,8 @@ const Households = () => {
         income_level: finalIncomeLevel,
         estimated_income: !isNaN(parsedEstimatedIncome) && parsedEstimatedIncome > 0 ? parsedEstimatedIncome : undefined,
         gift_history: editingHousehold?.gift_history,
+        is_away_household: isAwayHousehold,
+        away_note: isAwayHousehold ? (awayNote.trim() || undefined) : undefined,
         fire_safety_group: fireSafetyGroup || undefined,
         self_management_group: selfManagementGroup || undefined,
         // Thông tin liệt sỹ 27/07
@@ -729,6 +791,11 @@ const Households = () => {
         created_at: editingHousehold ? editingHousehold.created_at : new Date().toISOString()
       };
       await db.saveHousehold(payload);
+
+      // Đồng bộ trạng thái nhân khẩu nếu người dùng đổi trạng thái "Cả nhà đi làm ăn xa"
+      if (editingHousehold && syncMembersAway && Boolean(editingHousehold.is_away_household) !== isAwayHousehold) {
+        await syncHouseholdMembersPresence(hhId, isAwayHousehold);
+      }
 
       // Đồng bộ vai trò Chủ hộ và tự động chuyển đổi mối quan hệ thông minh trong danh sách nhân khẩu
       if (editingHousehold && finalHeadId) {
@@ -1830,11 +1897,19 @@ const Households = () => {
       return true;
     })();
 
+    // Lọc theo trạng thái hiện diện (có mặt vs cả nhà đi làm ăn xa)
+    const matchesAway = (() => {
+      if (awayFilter === 'all') return true;
+      if (awayFilter === 'away') return Boolean(h.is_away_household);
+      if (awayFilter === 'present') return !h.is_away_household;
+      return true;
+    })();
+
     // Phân quyền lọc: tài khoản phường thì lọc theo tổ dân phố, tài khoản TDP thì lọc theo tổ
     const matchesTdp = !isWardAdmin || tdpFilter === 'all' || h.user_id === tdpFilter;
     const matchesGroup = isWardAdmin || groupFilter === 'all' || h.self_management_group === groupFilter;
 
-    return matchesSearch && matchesPolicy && matchesIncome && matchesGift && matchesTdp && matchesGroup;
+    return matchesSearch && matchesPolicy && matchesIncome && matchesGift && matchesAway && matchesTdp && matchesGroup;
   }).sort((a, b) => {
     // Sắp xếp theo số của Số sổ hộ khẩu (vd: HH000001 -> 1)
     const numA = parseInt(a.household_number.replace(/\D/g, '') || '0', 10);
@@ -1842,16 +1917,20 @@ const Households = () => {
     if (numA !== numB) return numA - numB;
     // Fallback nếu trùng số
     return a.id.localeCompare(b.id);
-  }), [households, residents, residentsByHouseholdMap, searchTerm, policyFilter, incomeFilter, giftFilter, currentGiftYear, groupFilter, isWardAdmin, tdpFilter]);
+  }), [households, residents, residentsByHouseholdMap, searchTerm, policyFilter, incomeFilter, giftFilter, awayFilter, currentGiftYear, groupFilter, isWardAdmin, tdpFilter]);
 
   const stats = useMemo(() => {
     const totalH = filteredHouseholds.length;
     const hhIds = new Set(filteredHouseholds.map(h => h.id));
+    const awayHhIds = new Set(filteredHouseholds.filter(h => h.is_away_household).map(h => h.id));
     const activeResidents = residents.filter(r => hhIds.has(r.household_id) && r.status !== 'deceased' && r.status !== 'moved_out' && (r.relationship_with_head || '').trim().toLowerCase() !== 'thành viên chuyển đi');
     const totalR = activeResidents.length;
+    const absentR = activeResidents.filter(r => r.status === 'temporary_absent' || awayHhIds.has(r.household_id)).length;
     return {
       totalHouseholds: totalH,
-      totalResidents: totalR
+      totalResidents: totalR,
+      awayHouseholds: awayHhIds.size,
+      absentResidents: absentR
     };
   }, [filteredHouseholds, residents]);
 
@@ -2477,6 +2556,29 @@ const Households = () => {
             <Users size={14} style={{ color: '#16a34a' }} />
             <span>NK: <strong style={{ fontSize: '0.88rem', color: '#15803d' }}>{formatNumber(stats.totalResidents)}</strong> người</span>
           </div>
+
+          {/* Widget Vắng mặt tại địa phương (đi làm ăn xa) */}
+          <button
+            type="button"
+            onClick={() => setAwayFilter(prev => prev === 'away' ? 'all' : 'away')}
+            title="Bấm để lọc nhanh các hộ có nhà nhưng cả nhà đi làm ăn xa (vắng mặt tại địa phương)"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '6px 12px',
+              borderRadius: '8px',
+              border: awayFilter === 'away' ? '1.5px solid #7c3aed' : '1.5px solid #e9d5ff',
+              backgroundColor: awayFilter === 'away' ? '#f3e8ff' : '#faf5ff',
+              color: '#6b21a8',
+              fontSize: '0.82rem',
+              fontWeight: '700',
+              whiteSpace: 'nowrap',
+              cursor: 'pointer'
+            }}
+          >
+            <span>✈️ Vắng: <strong style={{ fontSize: '0.88rem', color: '#7c3aed' }}>{formatNumber(stats.awayHouseholds)}</strong> hộ / <strong style={{ fontSize: '0.88rem', color: '#7c3aed' }}>{formatNumber(stats.absentResidents)}</strong> người</span>
+          </button>
           {/* Dropdown lọc Mức thu nhập (kinh tế hộ) */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
             <select
@@ -2525,6 +2627,30 @@ const Households = () => {
               <option value="none_this_year">Chưa nhận quà {currentGiftYear}</option>
               <option value="has_this_year">Đã nhận ≥ 1 lần ({currentGiftYear})</option>
               <option value="two_plus_this_year">Đã nhận ≥ 2 lần ({currentGiftYear})</option>
+            </select>
+          </div>
+
+          {/* Dropdown lọc Hiện diện / Đi làm ăn xa */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <select
+              value={awayFilter}
+              onChange={(e) => setAwayFilter(e.target.value)}
+              title="Lọc hộ có mặt tại địa phương hay cả nhà đi làm ăn xa"
+              style={{
+                padding: '6px 12px',
+                borderRadius: '8px',
+                border: '1.5px solid var(--border)',
+                backgroundColor: awayFilter !== 'all' ? '#faf5ff' : '#fff',
+                color: awayFilter !== 'all' ? '#7c3aed' : 'var(--text-main)',
+                fontWeight: awayFilter !== 'all' ? '700' : '500',
+                fontSize: '0.85rem',
+                cursor: 'pointer',
+                minWidth: '145px'
+              }}
+            >
+              <option value="all">🏠 Hiện diện (Tất cả)</option>
+              <option value="present">Có mặt tại địa phương</option>
+              <option value="away">✈️ Cả nhà đi làm ăn xa</option>
             </select>
           </div>
 
@@ -2673,6 +2799,9 @@ const Households = () => {
                     {activeMenuId === h.id && (
                       <div className="dropdown-menu">
                         <button onClick={() => handleOpenEdit(h)}><Edit2 size={14} /> Chỉnh sửa</button>
+                        <button onClick={() => handleToggleAwayHousehold(h)}>
+                          {h.is_away_household ? '🏠 Đánh dấu đã về địa phương' : '✈️ Cả nhà đi làm ăn xa'}
+                        </button>
                         <button onClick={() => handleTransferEntireHousehold(h)}><LogOut size={14} /> Báo chuyển đi cả hộ</button>
                         <button className="delete-opt" onClick={() => handleDelete(h.id)}><Trash2 size={14} /> Xóa hộ</button>
                       </div>
@@ -2735,6 +2864,14 @@ const Households = () => {
                   {h.fire_safety_group && (
                     <span style={{ fontSize: '0.72rem', backgroundColor: '#fef2f2', color: '#991b1b', padding: '2px 8px', borderRadius: '4px', border: '1px solid #fecaca', fontWeight: '600' }}>
                       🔥 {h.fire_safety_group}
+                    </span>
+                  )}
+                  {h.is_away_household && (
+                    <span
+                      title={h.away_note ? `Ghi chú: ${h.away_note}` : 'Hộ có nhà tại địa phương nhưng cả nhà đi làm ăn xa (vắng mặt)'}
+                      style={{ fontSize: '0.72rem', backgroundColor: '#faf5ff', color: '#7c3aed', padding: '2px 8px', borderRadius: '4px', border: '1px solid #d8b4fe', fontWeight: '700' }}
+                    >
+                      ✈️ Cả nhà đi làm ăn xa{h.away_note ? ` (${h.away_note})` : ''}
                     </span>
                   )}
                   {(() => {
@@ -3058,6 +3195,60 @@ const Households = () => {
                     </div>
                   )}
                 </div>
+              </div>
+
+              {/* Trạng thái hộ có nhà tại địa phương nhưng cả nhà đi làm ăn xa */}
+              <div style={{
+                backgroundColor: isAwayHousehold ? '#faf5ff' : '#f8fafc',
+                border: isAwayHousehold ? '1.5px solid #d8b4fe' : '1px solid #e2e8f0',
+                borderRadius: '10px',
+                padding: '12px 14px',
+                marginBottom: '12px'
+              }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontWeight: '700', fontSize: '0.88rem', color: isAwayHousehold ? '#7c3aed' : '#334155', margin: 0 }}>
+                  <input
+                    type="checkbox"
+                    checked={isAwayHousehold}
+                    onChange={(e) => setIsAwayHousehold(e.target.checked)}
+                    style={{ width: '16px', height: '16px', accentColor: '#7c3aed', cursor: 'pointer' }}
+                  />
+                  ✈️ Có nhà tại địa phương nhưng cả nhà đi làm ăn xa (vắng mặt)
+                </label>
+
+                {isAwayHousehold && (
+                  <div style={{ marginTop: '10px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    <input
+                      type="text"
+                      value={awayNote}
+                      onChange={(e) => setAwayNote(e.target.value)}
+                      placeholder="Ghi chú nơi đi / liên hệ (VD: Làm ở Hà Nội, khóa cửa, SĐT...)"
+                      style={{ width: '100%' }}
+                    />
+                    {editingHousehold && !editingHousehold.is_away_household && (
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem', color: '#6b21a8', cursor: 'pointer', margin: 0 }}>
+                        <input
+                          type="checkbox"
+                          checked={syncMembersAway}
+                          onChange={(e) => setSyncMembersAway(e.target.checked)}
+                          style={{ width: '14px', height: '14px', accentColor: '#7c3aed' }}
+                        />
+                        Tự động chuyển các thành viên đang thường trú sang Tạm vắng (cập nhật số vắng mặt)
+                      </label>
+                    )}
+                  </div>
+                )}
+
+                {!isAwayHousehold && editingHousehold?.is_away_household && (
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem', color: '#15803d', cursor: 'pointer', marginTop: '8px', marginBottom: 0 }}>
+                    <input
+                      type="checkbox"
+                      checked={syncMembersAway}
+                      onChange={(e) => setSyncMembersAway(e.target.checked)}
+                      style={{ width: '14px', height: '14px', accentColor: '#16a34a' }}
+                    />
+                    Tự động chuyển các thành viên tạm vắng trở lại Thường trú
+                  </label>
+                )}
               </div>
 
               {/* Phần nhập thông tin liệt sỹ – chỉ hiện khi chọn Gia đình liệt sỹ 27/07 */}

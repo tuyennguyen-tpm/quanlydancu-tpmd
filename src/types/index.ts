@@ -31,6 +31,8 @@ export interface Household {
   income_level?: IncomeLevel;        // Phân loại mức thu nhập hộ gia đình (nội bộ TDP)
   estimated_income?: number;         // Thu nhập bình quân ước tính (VNĐ/người/tháng - tùy chọn)
   gift_history?: GiftRecord[];       // Lịch sử nhận quà theo năm (tự động đếm số lần trong năm)
+  is_away_household?: boolean;       // Hộ có nhà tại địa phương nhưng cả nhà đi làm ăn xa (vắng mặt)
+  away_note?: string;                // Ghi chú nơi đi làm ăn xa / liên hệ (tùy chọn)
   fire_safety_group?: string; // Tổ liên gia an toàn PCCC
   self_management_group?: string; // Tổ tự quản
   status?: 'active' | 'moved_out';

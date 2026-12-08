@@ -124,6 +124,8 @@ const Dashboard = () => {
     estimatedCount: 0,
     totalGiftsThisYear: 0,
     householdsWithGiftsThisYear: 0,
+    awayHouseholds: 0,
+    absentResidents: 0,
   });
 
   const [tdpName, setTdpName] = useState(() => {
@@ -233,12 +235,13 @@ const Dashboard = () => {
       const otherH = households.filter(h => h.policy_type === 'policy_family').length;
       const normalH = Math.max(0, households.length - poorH - nearPoorH - otherH);
 
-      // Thống kê phân loại mức thu nhập hộ gia đình & số lần nhận quà năm hiện tại (chỉ tính hộ đang cư trú)
+      // Thống kê phân loại mức thu nhập hộ gia đình, quà tặng & hộ đi làm ăn xa (chỉ tính hộ đang cư trú)
       const incCounts = { good: 0, fair: 0, average: 0, near_poor: 0, poor: 0, unclassified: 0 };
       let totalEstIncome = 0;
       let estIncomeCount = 0;
       let totalGiftsThisYear = 0;
       let householdsWithGiftsThisYear = 0;
+      const awayHhIds = new Set<string>();
       activeHouseholds.forEach(h => {
         const eff = getEffectiveIncomeLevel(h);
         if (eff && eff in incCounts) {
@@ -255,13 +258,21 @@ const Dashboard = () => {
           totalGiftsThisYear += gCount;
           householdsWithGiftsThisYear++;
         }
+        if (h.is_away_household) {
+          awayHhIds.add(h.id);
+        }
       });
+      const absentResidents = activeResidents.filter(
+        r => r.status === 'temporary_absent' || awayHhIds.has(r.household_id)
+      ).length;
       setIncomeStats({
         ...incCounts,
         avgEstimatedIncome: estIncomeCount > 0 ? Math.round(totalEstIncome / estIncomeCount) : 0,
         estimatedCount: estIncomeCount,
         totalGiftsThisYear,
         householdsWithGiftsThisYear,
+        awayHouseholds: awayHhIds.size,
+        absentResidents,
       });
 
       const tempRes = activeResidents.filter(r => r.status === 'temporary_resident').length;
@@ -1053,6 +1064,9 @@ const Dashboard = () => {
             Phân loại mức thu nhập hộ gia đình (nội bộ TDP)
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+            <span style={{ fontSize: '12px', fontWeight: '600', color: '#7c3aed', background: '#faf5ff', padding: '3px 10px', borderRadius: '999px', border: '1px solid #d8b4fe' }}>
+              ✈️ Đi làm ăn xa: {formatNumber(incomeStats.awayHouseholds)} hộ ({formatNumber(incomeStats.absentResidents)} người vắng)
+            </span>
             <span style={{ fontSize: '12px', fontWeight: '600', color: '#b45309', background: '#fffbeb', padding: '3px 10px', borderRadius: '999px', border: '1px solid #fde68a' }}>
               🎁 Quà năm {currentYear}: {formatNumber(incomeStats.totalGiftsThisYear)} lượt ({formatNumber(incomeStats.householdsWithGiftsThisYear)} hộ)
             </span>
@@ -1320,6 +1334,14 @@ const Dashboard = () => {
                   <tr>
                     <td style={{ color: '#64748B', textAlign: 'left', padding: '6px 8px' }}>Hộ đăng ký tạm trú</td>
                     <td style={{ fontWeight: '600', textAlign: 'right', padding: '6px 8px' }}>{stats.temporaryResidentCount}</td>
+                  </tr>
+                  <tr>
+                    <td style={{ color: '#7c3aed', textAlign: 'left', padding: '6px 8px', fontWeight: '600' }}>✈️ Hộ đi làm ăn xa (vắng cả nhà)</td>
+                    <td style={{ fontWeight: '700', textAlign: 'right', padding: '6px 8px', color: '#7c3aed' }}>{formatNumber(incomeStats.awayHouseholds)} hộ</td>
+                  </tr>
+                  <tr>
+                    <td style={{ color: '#64748B', textAlign: 'left', padding: '6px 8px' }}>Nhân khẩu vắng mặt tại địa phương</td>
+                    <td style={{ fontWeight: '600', textAlign: 'right', padding: '6px 8px', color: '#6b21a8' }}>{formatNumber(incomeStats.absentResidents)} người</td>
                   </tr>
                   <tr>
                     <td style={{ color: '#64748B', textAlign: 'left', padding: '6px 8px' }}>Hộ chuyển đi tháng này</td>
