@@ -20,7 +20,34 @@ export interface EnvironmentLog {
   last_cleaned: string;
 }
 
+// Chế độ Offline độc lập: bật khi build bằng BUILD_OFFLINE_EXE.bat (VITE_OFFLINE_ONLY=true)
+// hoặc khi người dùng chủ động bật "Chế độ Offline trên thiết bị" trong Cài đặt.
+export const isOfflineOnlyBuild: boolean = import.meta.env.VITE_OFFLINE_ONLY === 'true';
+
+export const isOfflineLocalMode = (): boolean => {
+  return isOfflineOnlyBuild || localStorage.getItem('offline_mode') === 'true';
+};
+
+export const setOfflineLocalMode = (enabled: boolean): void => {
+  if (enabled) {
+    localStorage.setItem('offline_mode', 'true');
+    localStorage.removeItem('guest_mode');
+    if (!localStorage.getItem('current_role') || localStorage.getItem('current_role') === 'demo' || localStorage.getItem('current_role') === 'trang_chu') {
+      localStorage.setItem('current_role', 'to_truong');
+    }
+  } else {
+    localStorage.removeItem('offline_mode');
+  }
+  refreshSupabaseClient();
+  window.location.reload();
+};
+
 const getSupabaseClient = () => {
+  // Ở chế độ Offline hoàn toàn: không kết nối Supabase, toàn bộ dữ liệu lưu an toàn trên thiết bị
+  if (isOfflineLocalMode()) {
+    return null;
+  }
+
   let localUrl = localStorage.getItem('supabase_url');
   let localKey = localStorage.getItem('supabase_anon_key');
 

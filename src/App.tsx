@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { db, refreshSupabaseClient, supabase, getSqlPatchForMissingTables, partyDb, checkAndSeedUser } from './services/db';
+import { db, refreshSupabaseClient, supabase, getSqlPatchForMissingTables, partyDb, checkAndSeedUser, isOfflineOnlyBuild, isOfflineLocalMode, setOfflineLocalMode } from './services/db';
 import { appCache } from './services/cache';
 import { askSmartChatAI, setGeminiApiKey, testGeminiApiKey, generateLocalAssistantFallback } from './services/ai';
 import { exportTextToWordDocx } from './utils/wordExport';
@@ -149,7 +149,16 @@ const mapWeatherCode = (code: number): { text: string; icon: string } => {
 const App = () => {
   const [session, setSession] = useState<Session | null>(null);
   const [showOnboarding, setShowOnboarding] = useState(false);
-  const [isOfflineMode, setOfflineMode] = useState<boolean>(localStorage.getItem('offline_mode') === 'true');
+  const [isOfflineMode, setOfflineMode] = useState<boolean>(() => {
+    if (isOfflineOnlyBuild) {
+      localStorage.setItem('offline_mode', 'true');
+      if (!localStorage.getItem('current_role') || localStorage.getItem('current_role') === 'demo' || localStorage.getItem('current_role') === 'trang_chu') {
+        localStorage.setItem('current_role', 'to_truong');
+      }
+      return true;
+    }
+    return isOfflineLocalMode();
+  });
   const [isGuestMode, setGuestMode] = useState<boolean>(localStorage.getItem('guest_mode') === 'true');
   const [isLicenseExpired, setIsLicenseExpired] = useState<boolean>(false);
 
@@ -5670,6 +5679,60 @@ const App = () => {
                   </div>
                 </div>
               )}
+
+              {/* ─── Chế độ Offline (Lưu dữ liệu trực tiếp trên thiết bị) ─── */}
+              <div style={{
+                marginTop: '16px',
+                padding: '14px 16px',
+                borderRadius: '12px',
+                background: isOfflineMode ? '#ecfdf5' : '#f8fafc',
+                border: isOfflineMode ? '1.5px solid #6ee7b7' : '1.5px solid #cbd5e1',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '8px'
+              }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                  <div>
+                    <div style={{ fontWeight: '700', fontSize: '0.88rem', color: isOfflineMode ? '#047857' : '#1e293b' }}>
+                      {isOfflineMode ? '📴 Đang chạy Chế độ Offline (Lưu trực tiếp trên thiết bị)' : '☁️ Chế độ lưu trữ (Online đám mây / Offline trên máy)'}
+                    </div>
+                    <div style={{ fontSize: '0.78rem', color: '#475569', marginTop: '2px', lineHeight: 1.45 }}>
+                      {isOfflineOnlyBuild
+                        ? 'Bản cài đặt Offline độc lập (.EXE): không cần mạng Internet, toàn bộ dữ liệu lưu trực tiếp trên máy tính này. Dùng tab Sao lưu để xuất/nhập file .json khi cần.'
+                        : isOfflineMode
+                          ? 'Toàn bộ dữ liệu đang được lưu trực tiếp trên thiết bị này, dùng được ngay cả khi tắt Wifi/4G. Bấm chuyển lại Online nếu muốn đồng bộ Supabase.'
+                          : 'Bật chế độ Offline nếu bạn muốn dùng không cần mạng và lưu toàn bộ dữ liệu trực tiếp trên máy tính hoặc điện thoại này.'}
+                    </div>
+                  </div>
+                  {!isOfflineOnlyBuild && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !isOfflineMode;
+                        const msg = next
+                          ? 'Chuyển sang Chế độ Offline? Ứng dụng sẽ tải lại và lưu toàn bộ dữ liệu trực tiếp trên thiết bị này (không cần Internet).'
+                          : 'Chuyển lại Chế độ Online (Đồng bộ đám mây Supabase)? Ứng dụng sẽ tải lại.';
+                        if (window.confirm(msg)) {
+                          setOfflineLocalMode(next);
+                        }
+                      }}
+                      style={{
+                        padding: '7px 14px',
+                        borderRadius: '8px',
+                        border: 'none',
+                        background: isOfflineMode ? '#0284c7' : '#059669',
+                        color: '#ffffff',
+                        fontWeight: '700',
+                        fontSize: '0.8rem',
+                        cursor: 'pointer',
+                        whiteSpace: 'nowrap'
+                      }}
+                    >
+                      {isOfflineMode ? '☁️ Chuyển về Online' : '📴 Bật chế độ Offline'}
+                    </button>
+                  )}
+                </div>
+              </div>
 
               {/* ─── Bản đồ địa chính / Quy hoạch (.dwg / .pdf / ảnh) ─── */}
               <CadastralMapUploader
