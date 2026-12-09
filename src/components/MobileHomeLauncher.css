@@ -642,7 +642,7 @@
    ===================================================================== */
 @media (max-width: 768px) {
   .ths-mobile-subpage-area {
-    padding: 12px 12px 94px 12px !important;
+    padding: 12px 12px 116px 12px !important;
     background: #eef3f9 !important;
     min-height: calc(100vh - 54px);
     max-width: 100vw;
@@ -677,14 +677,19 @@
   }
 
   .ths-mobile-subpage-area .page-header p {
-    font-size: 0.83rem !important;
-    line-height: 1.45 !important;
+    font-size: 0.84rem !important;
+    line-height: 1.5 !important;
     min-width: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
     margin: 0 !important;
   }
 
+  /* Ép xếp dọc tiêu đề mô tả + nút bấm (khắc phục lỗi chữ bị ép dọc 1 cột ở An ninh, Văn bản, Chính sách, Phản ánh) */
   .ths-mobile-subpage-area .page-header > div {
     width: 100% !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
     flex-wrap: wrap !important;
     gap: 10px !important;
   }
@@ -1130,8 +1135,57 @@
 
   .ths-mobile-subpage-area .card-gov-header {
     padding: 12px 14px !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    flex-wrap: wrap !important;
+    gap: 10px !important;
+  }
+
+  /* Khắc phục lỗi ô tìm kiếm + select bị tràn khung trong card-gov-header (Hội CCB, NCT, Phụ nữ, Nông dân...) */
+  .ths-mobile-subpage-area .card-gov-header > div {
+    width: 100% !important;
+    max-width: 100% !important;
+    flex-wrap: wrap !important;
+    box-sizing: border-box !important;
+  }
+
+  .ths-mobile-subpage-area .card-gov-header .search-box,
+  .ths-mobile-subpage-area .card-gov-header select {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    flex: 1 1 100% !important;
+    box-sizing: border-box !important;
+  }
+
+  /* Khắc phục lỗi nút quá dài tràn ra khỏi màn hình (trang Y tế & Sức khỏe và các header nhiều nút) */
+  .ths-mobile-subpage-area div[style*="display: flex"] {
+    flex-wrap: wrap !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+  }
+
+  .ths-mobile-subpage-area button:not(.tab-mini):not(.tab-btn):not(.party-tab-btn):not(.finance-tab-btn):not(.filter-tabs .tab):not(.icon-btn-sm) {
+    max-width: 100% !important;
+    white-space: normal !important;
+    text-align: center !important;
+    line-height: 1.3 !important;
+    word-break: break-word !important;
+    box-sizing: border-box !important;
+  }
+
+  /* Khắc phục lỗi 1 thẻ stats bị chiếm nửa màn hình (Hội CCB có 1 thẻ đơn) */
+  .ths-mobile-subpage-area .stats-grid:has(> .stat-card:only-child) {
+    grid-template-columns: 1fr !important;
+  }
+
+  /* Khắc phục lỗi các nút hành động cuối thẻ Phản ánh không bị ép quá chật */
+  .ths-mobile-subpage-area .complaint-actions,
+  .ths-mobile-subpage-area .card-actions {
+    display: flex !important;
     flex-wrap: wrap !important;
     gap: 8px !important;
+    width: 100% !important;
   }
 
   .ths-mobile-subpage-area .card-gov-body {
