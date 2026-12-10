@@ -12,6 +12,35 @@ export const formatHouseholdCodeFromCccd = (cccd?: string): string | null => {
 };
 
 /**
+ * Sinh mã HK-6 số cuối CCCD và tự động đảm bảo không trùng với bất kỳ hộ nào khác trong danh sách.
+ * Trả về null nếu CCCD chưa đủ 6 chữ số (lúc đó giữ nguyên mã hộ cũ).
+ */
+export const resolveUniqueHouseholdCodeFromCccd = (
+  cccd: string | undefined,
+  allHouseholds: Household[],
+  excludeHouseholdId?: string
+): string | null => {
+  const baseCode = formatHouseholdCodeFromCccd(cccd);
+  if (!baseCode) return null;
+
+  const used = new Set<string>();
+  allHouseholds.forEach((h) => {
+    if (excludeHouseholdId && h.id === excludeHouseholdId) return;
+    if (h.household_number) {
+      used.add(h.household_number.trim().toUpperCase());
+    }
+  });
+
+  let finalCode = baseCode;
+  let suffix = 2;
+  while (used.has(finalCode.toUpperCase())) {
+    finalCode = `${baseCode}-${suffix}`;
+    suffix++;
+  }
+  return finalCode;
+};
+
+/**
  * Chuẩn hóa hàng loạt số hộ khẩu (household_number) sang dạng HK- + 6 số cuối CCCD chủ hộ.
  * - Ưu tiên CCCD của Chủ hộ (head_of_household_id -> is_head -> thành viên đầu tiên có CCCD >= 6 số)
  * - Tránh trùng mã bằng cách thêm hậu tố -2, -3... nếu hiếm gặp trùng 6 số cuối

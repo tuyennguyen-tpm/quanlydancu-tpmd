@@ -795,8 +795,8 @@ export const HouseholdAddressImporter: React.FC<HouseholdAddressImporterProps> =
       previewTab === 'matched'
         ? matchedItems
         : previewTab === 'ambiguous'
-        ? ambiguousItems
-        : unmatchedItems;
+          ? ambiguousItems
+          : unmatchedItems;
 
     const q = removeAccentsVN(searchQuery);
     if (!q) return base;
@@ -916,7 +916,7 @@ export const HouseholdAddressImporter: React.FC<HouseholdAddressImporterProps> =
                 cursor: isLoadingBulkSuffix ? 'wait' : 'pointer',
                 whiteSpace: 'nowrap',
               }}
-              title="Nối thêm đuôi TDP Quảng Giao, phường Nam Sầm Sơn, tỉnh Thanh Hóa cho tất cả hộ đã có số nhà"
+              title="Nối thêm đuôi TDP Quảng Giao, phường Nam Sầm Sơn cho tất cả hộ đã có số nhà"
             >
               {isLoadingBulkSuffix ? '⏳ Đang kiểm tra...' : '🏛️ Nối đuôi hành chính hàng loạt'}
             </button>
@@ -1172,8 +1172,8 @@ export const HouseholdAddressImporter: React.FC<HouseholdAddressImporterProps> =
                                   setPreviewItems((prev) =>
                                     prev
                                       ? prev.map((x) =>
-                                          x.rowKey === item.rowKey ? { ...x, checked: nextChecked } : x
-                                        )
+                                        x.rowKey === item.rowKey ? { ...x, checked: nextChecked } : x
+                                      )
                                       : prev
                                   );
                                 }}
@@ -1223,10 +1223,10 @@ export const HouseholdAddressImporter: React.FC<HouseholdAddressImporterProps> =
                                     setPreviewItems((prev) =>
                                       prev
                                         ? prev.map((x) =>
-                                            x.rowKey === item.rowKey
-                                              ? { ...x, selectedHouseholdId: nextId, checked: Boolean(nextId) }
-                                              : x
-                                          )
+                                          x.rowKey === item.rowKey
+                                            ? { ...x, selectedHouseholdId: nextId, checked: Boolean(nextId) }
+                                            : x
+                                        )
                                         : prev
                                     );
                                   }}

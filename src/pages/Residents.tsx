@@ -23,7 +23,7 @@ import { calculateExactAge, formatDateVN, autoFormatDateInput } from '../utils/d
 import type { Resident, Household } from '../types';
 import ExcelJS from 'exceljs';
 import { VoiceInputButton } from '../components/VoiceInputButton';
-import { formatHouseholdCodeFromCccd } from '../utils/householdCodeUtils';
+import { formatHouseholdCodeFromCccd, resolveUniqueHouseholdCodeFromCccd } from '../utils/householdCodeUtils';
 import { FilterToggleButton, FilterDropdownPanel, ExportDropdownButton } from '../components/ToolbarDropdowns';
 
 
@@ -755,13 +755,15 @@ const Residents = ({ viewMode = 'all' }: ResidentsProps) => {
     try {
       const saved = await db.saveResident(payload);
       
-      // If isHead is checked, update household's head_of_household_id
+      // If isHead is checked, update household's head_of_household_id & auto-sync HK-CCCD
       if (isHead && householdId) {
         const hh = households.find(h => h.id === householdId);
         if (hh && hh.head_of_household_id !== saved.id) {
+          const nextCode = resolveUniqueHouseholdCodeFromCccd(saved.cccd, households, hh.id);
           await db.saveHousehold({
             ...hh,
-            head_of_household_id: saved.id
+            head_of_household_id: saved.id,
+            household_number: nextCode || hh.household_number
           });
         }
       }

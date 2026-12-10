@@ -2,6 +2,7 @@
 import { createClient } from '@supabase/supabase-js';
 import type { Household, Resident, FinancialRecord, Complaint, Meeting, Document, PolicyActivity, MeetingMinutesData, HouseholdFund, WardFund, SponsorRecord } from '../types';
 import { appCache } from './cache';
+import { resolveUniqueHouseholdCodeFromCccd } from '../utils/householdCodeUtils';
 
 
 // Types for logs not defined in index.ts
@@ -2777,9 +2778,11 @@ export const db = {
     const households = await self.getHouseholds();
     const hh = households.find((h: any) => h.id === householdId);
     if (hh) {
+      const nextCode = resolveUniqueHouseholdCodeFromCccd(newHead.cccd, households, hh.id);
       await self.saveHousehold({
         ...hh,
-        head_of_household_id: newHead.id
+        head_of_household_id: newHead.id,
+        household_number: nextCode || hh.household_number
       });
     }
 
