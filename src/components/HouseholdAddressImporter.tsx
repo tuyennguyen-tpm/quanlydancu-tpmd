@@ -165,7 +165,7 @@ export const HouseholdAddressImporter: React.FC<HouseholdAddressImporterProps> =
         let colNote = -1;
 
         ws.eachRow((row, rowNumber) => {
-          const cells: string[] = [];
+          const cells: string[] = [''];
           for (let c = 1; c <= Math.max(row.cellCount, 12); c++) {
             cells[c] = cellToText(row.getCell(c).value);
           }
@@ -183,20 +183,20 @@ export const HouseholdAddressImporter: React.FC<HouseholdAddressImporterProps> =
           }
 
           // Detect header row (contains Hộ / Họ và tên AND Số nhà / Đường)
-          const lowerCells = cells.map((t) => normalizeVN(t));
+          const lowerCells = cells.map((t) => normalizeVN(t || ''));
           const foundNameCol = lowerCells.findIndex(
-            (t) => t === 'hộ' || t === 'chủ hộ' || t.includes('họ và tên') || t.includes('họ tên') || t === 'tên chủ hộ'
+            (t) => t === 'hộ' || t === 'chủ hộ' || (t || '').includes('họ và tên') || (t || '').includes('họ tên') || t === 'tên chủ hộ'
           );
-          const foundHouseCol = lowerCells.findIndex((t) => t.includes('số nhà'));
-          const foundStreetCol = lowerCells.findIndex((t) => t === 'đường' || t.includes('tên đường'));
+          const foundHouseCol = lowerCells.findIndex((t) => (t || '').includes('số nhà'));
+          const foundStreetCol = lowerCells.findIndex((t) => t === 'đường' || (t || '').includes('tên đường'));
 
           if (foundNameCol > 0 && (foundHouseCol > 0 || foundStreetCol > 0)) {
             colName = foundNameCol;
             colHouseNum = foundHouseCol;
-            colNgach = lowerCells.findIndex((t) => t === 'ngách' || t.includes('ngách'));
-            colNgo = lowerCells.findIndex((t) => t === 'ngõ' || t.includes('ngõ'));
+            colNgach = lowerCells.findIndex((t) => t === 'ngách' || (t || '').includes('ngách'));
+            colNgo = lowerCells.findIndex((t) => t === 'ngõ' || (t || '').includes('ngõ'));
             colStreet = foundStreetCol;
-            colNote = lowerCells.findIndex((t) => t.includes('ghi chú'));
+            colNote = lowerCells.findIndex((t) => (t || '').includes('ghi chú'));
             return;
           }
 
