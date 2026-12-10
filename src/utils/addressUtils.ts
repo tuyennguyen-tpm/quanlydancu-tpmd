@@ -1,4 +1,4 @@
-export const DEFAULT_ADMIN_ADDRESS = 'TDP Quảng Giao, phường Nam Sầm Sơn, tỉnh Thanh Hóa';
+export const DEFAULT_ADMIN_ADDRESS = 'TDP Quảng Giao, phường Nam Sầm Sơn';
 
 const normalizeForCompare = (str: string): string =>
   (str || '')
@@ -45,8 +45,10 @@ export const splitFullAddress = (
   const rawNorm = normalizeForCompare(raw);
   const defaultNorm = normalizeForCompare(defaultAdmin);
 
-  // Trường hợp địa chỉ chỉ có đúng phần hành chính mặc định
-  if (rawNorm === defaultNorm) {
+  // Trường hợp địa chỉ chỉ có đúng phần hành chính mặc định hoặc 1 chuỗi hành chính (chưa có số nhà/đường)
+  const standaloneAdminRegex =
+    /^(?:TDP|Tổ dân phố|Thôn|Khu phố)\s+[^,]+(?:,\s*(?:phường|xã|thị trấn)\s+[^,]+)?(?:,\s*(?:tỉnh|thành phố|TP\.?)\s+[^,]+)?$/i;
+  if (rawNorm === defaultNorm || standaloneAdminRegex.test(raw)) {
     return { streetPart: '', adminPart: raw };
   }
 

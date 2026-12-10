@@ -4,7 +4,7 @@ import { db } from '../services/db';
 import { appCache } from '../services/cache';
 import type { Household, Resident } from '../types';
 import { showToast } from '../utils/toast';
-import { DEFAULT_ADMIN_ADDRESS, combineFullAddress, hasStreetAddress } from '../utils/addressUtils';
+import { DEFAULT_ADMIN_ADDRESS, combineFullAddress, hasStreetAddress, splitFullAddress } from '../utils/addressUtils';
 
 interface ParsedExcelRow {
   rowKey: string;
@@ -667,12 +667,14 @@ export const HouseholdAddressImporter: React.FC<HouseholdAddressImporterProps> =
         skippedAlready += 1;
         continue;
       }
-      const nextAddr = combineFullAddress(oldAddr, suffixClean);
+      // Tách giữ nguyên phần Số nhà / Ngách / Ngõ / Đường ở đầu, thay đuôi hành chính cũ bằng đuôi mới
+      const { streetPart } = splitFullAddress(oldAddr);
+      const nextAddr = combineFullAddress(streetPart, suffixClean);
       if (nextAddr === oldAddr) {
         skippedAlready += 1;
         continue;
       }
-      if (!oldAddr) emptyIncluded += 1;
+      if (!streetPart) emptyIncluded += 1;
       candidates.push({ household: h, oldAddress: oldAddr, newAddress: nextAddr });
     }
     return { candidates, emptyIncluded, skippedAlready };
@@ -916,9 +918,9 @@ export const HouseholdAddressImporter: React.FC<HouseholdAddressImporterProps> =
                 cursor: isLoadingBulkSuffix ? 'wait' : 'pointer',
                 whiteSpace: 'nowrap',
               }}
-              title="Nối thêm đuôi TDP Quảng Giao, phường Nam Sầm Sơn cho tất cả hộ đã có số nhà"
+              title="Nối mới hoặc đổi đuôi địa chỉ hành chính (TDP, Phường, Tỉnh) cho tất cả hộ dân"
             >
-              {isLoadingBulkSuffix ? '⏳ Đang kiểm tra...' : '🏛️ Nối đuôi hành chính hàng loạt'}
+              {isLoadingBulkSuffix ? '⏳ Đang kiểm tra...' : '🏛️ Nối / Đổi đuôi hành chính'}
             </button>
             <button
               type="button"
@@ -1350,10 +1352,10 @@ export const HouseholdAddressImporter: React.FC<HouseholdAddressImporterProps> =
             <div style={{ padding: '14px 18px', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div>
                 <h3 style={{ margin: 0, fontSize: '1.02rem', fontWeight: 800, color: '#0f172a' }}>
-                  🏛️ Nối địa chỉ hành chính cho TẤT CẢ hộ dân
+                  🏛️ Nối / Đổi địa chỉ hành chính cho TẤT CẢ hộ dân
                 </h3>
                 <div style={{ fontSize: '0.78rem', color: '#475569', marginTop: '2px' }}>
-                  Bao gồm cả <strong>{bulkSuffixPreview.emptyIncluded}</strong> hộ chưa có số nhà/đường (sau này bổ sung số nhà vẫn tự ghép chuẩn). Tự bỏ qua {bulkSuffixPreview.skippedAlready} hộ đã có sẵn đuôi hành chính.
+                  Tự giữ nguyên phần Số nhà / Ngõ / Đường ở đầu và thay đuôi hành chính cũ bằng đuôi mới (gồm cả <strong>{bulkSuffixPreview.emptyIncluded}</strong> hộ chưa có số nhà). Tự bỏ qua {bulkSuffixPreview.skippedAlready} hộ đã giống y hệt.
                 </div>
               </div>
               <button
