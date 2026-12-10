@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import ExcelJS from 'exceljs';
 import { db } from '../services/db';
 import { appCache } from '../services/cache';
@@ -19,13 +19,31 @@ interface MatchCandidate {
   headName: string;
   matchedVia: 'head' | 'member';
   matchedMemberName?: string;
+  sameGroup: boolean;
 }
 
 interface MatchPreviewItem extends ParsedExcelRow {
   status: 'matched' | 'ambiguous' | 'unmatched';
+  ambiguousReason?: string;
   candidates: MatchCandidate[];
   selectedHouseholdId: string;
+  checked: boolean;
 }
+
+interface AddressBackupRecord {
+  id: string;
+  household_number: string;
+  oldAddress: string;
+  newAddress: string;
+}
+
+interface AddressImportBackup {
+  timestamp: string;
+  fileName: string;
+  records: AddressBackupRecord[];
+}
+
+const BACKUP_STORAGE_KEY = 'tdp_address_import_last_backup_v1';
 
 const normalizeVN = (str: string): string =>
   (str || '')
@@ -40,10 +58,47 @@ const removeAccentsVN = (str: string): string =>
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/đ/g, 'd');
 
-const PLACEHOLDER_NAMES = new Set([
+const stripParenthetical = (str: string): string =>
+  (str || '')
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+const PLACEHOLDER_EXACT = new Set([
   'chờ', 'cho', 'trống', 'trong', 'đất trống', 'dat trong',
-  'đất dự phòng', 'chưa có', 'chua co', 'k', '-', '—'
+  'đất dự phòng', 'dat du phong', 'chưa có', 'chua co', 'k', '-', '—',
+  'tổng', 'tong', 'tổng cộng', 'tong cong', 'cộng', 'cong', 'ghi chú', 'ghi chu',
 ]);
+
+const SUMMARY_OR_LANDMARK_PREFIXES = [
+  'so cho', 'bien gan', 'so bien', 'so duong', 'so ngo', 'so ngach', 'cot bien',
+  'tong so', 'tong cong',
+  'nha vh', 'nha van hoa', 'nha tho', 'nho tho', 'chua ', 'cho ',
+  'truong tieu hoc', 'truong mam non', 'truong thcs', 'truong thpt', 'co so mam non',
+  'tram y te', 'cong so', 'buu dien', 'tuong dai', 'san van dong',
+  'cay xang', 'tram vien thong', 'den nghiem', 'tiem thuoc', 'nha nuoc mam',
+  'ban ca', 'ubnd', 'nha may', 'dinh lang',
+];
+
+const LANDMARK_EXACT_NO_ACCENT = new Set([
+  'chua', 'cho', 'nha vh', 'nha van hoa', 'cong so', 'buu dien',
+  'tuong dai', 'san van dong', 'cay xang', 'tram y te', 'tram y te xa',
+  'nha tho ho', 'nho tho ho', 'ho moi',
+]);
+
+const isNoiseOrLandmarkRow = (rawName: string): boolean => {
+  const norm = normalizeVN(rawName);
+  if (!norm) return true;
+  if (PLACEHOLDER_EXACT.has(norm)) return true;
+  if (/^\d+$/.test(norm)) return true;
+
+  const noAcc = removeAccentsVN(rawName);
+  if (LANDMARK_EXACT_NO_ACCENT.has(noAcc)) return true;
+  for (const prefix of SUMMARY_OR_LANDMARK_PREFIXES) {
+    if (noAcc.startsWith(prefix)) return true;
+  }
+  return false;
+};
 
 const cellToText = (val: any): string => {
   if (val === null || val === undefined) return '';
@@ -85,11 +140,25 @@ const buildFormattedAddress = (
 };
 
 const extractGroupLabel = (text: string): string => {
-  const clean = text.replace(/\s+/g, ' ').trim();
+  const clean = (text || '').replace(/\s+/g, ' ').trim();
   if (!clean) return '';
   const match = clean.match(/(tổ\s+(?:việt\s+trung|\d+[a-z]?))/i);
   if (match) return match[1].replace(/\s+/g, ' ').trim();
   return '';
+};
+
+const loadLastBackup = (): AddressImportBackup | null => {
+  try {
+    const raw = localStorage.getItem(BACKUP_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && Array.isArray(parsed.records) && parsed.records.length > 0) {
+      return parsed;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
 };
 
 interface HouseholdAddressImporterProps {
@@ -104,10 +173,25 @@ export const HouseholdAddressImporter: React.FC<HouseholdAddressImporterProps> =
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [isParsing, setIsParsing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [isUndoing, setIsUndoing] = useState(false);
   const [previewItems, setPreviewItems] = useState<MatchPreviewItem[] | null>(null);
+  const [skippedNoiseCount, setSkippedNoiseCount] = useState(0);
   const [previewTab, setPreviewTab] = useState<'matched' | 'ambiguous' | 'unmatched'>('matched');
+  const [onlyFillEmpty, setOnlyFillEmpty] = useState(true);
+  const [searchQuery, setSearchQuery] = useState('');
   const [fileName, setFileName] = useState('');
   const [householdsCache, setHouseholdsCache] = useState<Household[]>([]);
+  const [lastBackup, setLastBackup] = useState<AddressImportBackup | null>(null);
+
+  useEffect(() => {
+    setLastBackup(loadLastBackup());
+  }, []);
+
+  const hhMap = useMemo(() => {
+    const m = new Map<string, Household>();
+    householdsCache.forEach((h) => m.set(h.id, h));
+    return m;
+  }, [householdsCache]);
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -117,6 +201,8 @@ export const HouseholdAddressImporter: React.FC<HouseholdAddressImporterProps> =
     try {
       setIsParsing(true);
       setFileName(file.name);
+      setSearchQuery('');
+      setOnlyFillEmpty(true);
 
       const [households, residents] = await Promise.all([
         db.getHouseholds(true),
@@ -148,91 +234,115 @@ export const HouseholdAddressImporter: React.FC<HouseholdAddressImporterProps> =
         });
       });
 
-      // Parse Excel workbook (supports all sheets)
+      // Parse Excel workbook (supports multiple sheets)
       const workbook = new ExcelJS.Workbook();
       const buffer = await file.arrayBuffer();
       await workbook.xlsx.load(buffer);
 
       const parsedRows: ParsedExcelRow[] = [];
+      let noiseSkipped = 0;
 
       workbook.eachSheet((ws) => {
-        let currentGroup = extractGroupLabel(ws.name);
-        let colName = -1;
-        let colHouseNum = -1;
-        let colNgach = -1;
-        let colNgo = -1;
-        let colStreet = -1;
-        let colNote = -1;
+        try {
+          let currentGroup = extractGroupLabel(ws.name);
+          let colName = -1;
+          let colHouseNum = -1;
+          let colNgach = -1;
+          let colNgo = -1;
+          let colStreet = -1;
+          let colNote = -1;
 
-        ws.eachRow((row, rowNumber) => {
-          const cells: string[] = [''];
-          for (let c = 1; c <= Math.max(row.cellCount, 12); c++) {
-            cells[c] = cellToText(row.getCell(c).value);
-          }
+          ws.eachRow((row, rowNumber) => {
+            try {
+              const cells: string[] = [''];
+              const maxCols = Math.min(Math.max(row.cellCount || 0, 12), 25);
+              for (let c = 1; c <= maxCols; c++) {
+                cells[c] = cellToText(row.getCell(c).value);
+              }
 
-          const rowJoined = cells.filter(Boolean).join(' ').trim();
-          if (!rowJoined) return;
+              const nonEmpty = cells.filter(Boolean);
+              const rowJoined = nonEmpty.join(' ').trim();
+              if (!rowJoined) return;
 
-          // Detect section banner like "TỔ 7" or "TỔ VIỆT TRUNG"
-          if (cells.filter(Boolean).length <= 2) {
-            const g = extractGroupLabel(rowJoined);
-            if (g) {
-              currentGroup = g;
-              return;
+              // Detect section banner like "TỔ 7" or "TỔ VIỆT TRUNG"
+              if (nonEmpty.length <= 2) {
+                const g = extractGroupLabel(rowJoined);
+                if (g) {
+                  currentGroup = g;
+                  return;
+                }
+              }
+
+              // Detect header row (contains Hộ / Họ và tên AND Số nhà / Đường)
+              const lowerCells = cells.map((t) => normalizeVN(t || ''));
+              const foundNameCol = lowerCells.findIndex(
+                (t) =>
+                  t === 'hộ' ||
+                  t === 'chủ hộ' ||
+                  (t || '').includes('họ và tên') ||
+                  (t || '').includes('họ tên') ||
+                  t === 'tên chủ hộ'
+              );
+              const foundHouseCol = lowerCells.findIndex((t) => (t || '').includes('số nhà'));
+              const foundStreetCol = lowerCells.findIndex(
+                (t) => t === 'đường' || (t || '').includes('tên đường')
+              );
+
+              if (foundNameCol > 0 && (foundHouseCol > 0 || foundStreetCol > 0)) {
+                colName = foundNameCol;
+                colHouseNum = foundHouseCol;
+                colNgach = lowerCells.findIndex((t) => t === 'ngách' || (t || '').includes('ngách'));
+                colNgo = lowerCells.findIndex((t) => t === 'ngõ' || (t || '').includes('ngõ'));
+                colStreet = foundStreetCol;
+                colNote = lowerCells.findIndex((t) => (t || '').includes('ghi chú'));
+                return;
+              }
+
+              if (colName <= 0) return;
+
+              const excelName = (cells[colName] || '').trim();
+              if (!excelName) return;
+
+              if (isNoiseOrLandmarkRow(excelName)) {
+                noiseSkipped += 1;
+                return;
+              }
+
+              const formattedAddress = buildFormattedAddress(
+                colHouseNum > 0 ? cells[colHouseNum] || '' : '',
+                colNgach > 0 ? cells[colNgach] || '' : '',
+                colNgo > 0 ? cells[colNgo] || '' : '',
+                colStreet > 0 ? cells[colStreet] || '' : ''
+              );
+              if (!formattedAddress) return;
+
+              parsedRows.push({
+                rowKey: `${ws.name}-${rowNumber}`,
+                sheetName: ws.name,
+                detectedGroup: currentGroup,
+                excelName,
+                formattedAddress,
+                note: colNote > 0 ? cells[colNote] || '' : '',
+              });
+            } catch (rowErr) {
+              console.warn(`[HouseholdAddressImporter] Skipped row ${rowNumber} in ${ws.name}:`, rowErr);
             }
-          }
-
-          // Detect header row (contains Hộ / Họ và tên AND Số nhà / Đường)
-          const lowerCells = cells.map((t) => normalizeVN(t || ''));
-          const foundNameCol = lowerCells.findIndex(
-            (t) => t === 'hộ' || t === 'chủ hộ' || (t || '').includes('họ và tên') || (t || '').includes('họ tên') || t === 'tên chủ hộ'
-          );
-          const foundHouseCol = lowerCells.findIndex((t) => (t || '').includes('số nhà'));
-          const foundStreetCol = lowerCells.findIndex((t) => t === 'đường' || (t || '').includes('tên đường'));
-
-          if (foundNameCol > 0 && (foundHouseCol > 0 || foundStreetCol > 0)) {
-            colName = foundNameCol;
-            colHouseNum = foundHouseCol;
-            colNgach = lowerCells.findIndex((t) => t === 'ngách' || (t || '').includes('ngách'));
-            colNgo = lowerCells.findIndex((t) => t === 'ngõ' || (t || '').includes('ngõ'));
-            colStreet = foundStreetCol;
-            colNote = lowerCells.findIndex((t) => (t || '').includes('ghi chú'));
-            return;
-          }
-
-          if (colName <= 0) return;
-
-          const excelName = (cells[colName] || '').trim();
-          if (!excelName || PLACEHOLDER_NAMES.has(normalizeVN(excelName))) return;
-
-          const formattedAddress = buildFormattedAddress(
-            colHouseNum > 0 ? cells[colHouseNum] || '' : '',
-            colNgach > 0 ? cells[colNgach] || '' : '',
-            colNgo > 0 ? cells[colNgo] || '' : '',
-            colStreet > 0 ? cells[colStreet] || '' : ''
-          );
-          if (!formattedAddress) return;
-
-          parsedRows.push({
-            rowKey: `${ws.name}-${rowNumber}`,
-            sheetName: ws.name,
-            detectedGroup: currentGroup,
-            excelName,
-            formattedAddress,
-            note: colNote > 0 ? cells[colNote] || '' : '',
           });
-        });
+        } catch (sheetErr) {
+          console.warn(`[HouseholdAddressImporter] Skipped sheet ${ws.name}:`, sheetErr);
+        }
       });
+
+      setSkippedNoiseCount(noiseSkipped);
 
       if (parsedRows.length === 0) {
         showToast(
-          'Không tìm thấy dòng dữ liệu địa chỉ nào (cần có cột "Hộ" / "Họ và tên" và cột "Số nhà" / "Đường").',
+          'Không tìm thấy dòng dữ liệu địa chỉ hộ dân nào (cần có cột "Hộ" / "Họ và tên" và cột "Số nhà" / "Đường").',
           'warning'
         );
         return;
       }
 
-      // Smart matching: 1) Head name in same Tổ -> 2) Head name anywhere -> 3) Member name in same Tổ -> 4) Member name anywhere
       const groupMatches = (hhGroup: string | undefined, detectedGroup: string): boolean => {
         if (!detectedGroup) return true;
         const a = removeAccentsVN(hhGroup || '');
@@ -241,23 +351,37 @@ export const HouseholdAddressImporter: React.FC<HouseholdAddressImporterProps> =
         return a === b || a.includes(b) || b.includes(a);
       };
 
-      const matchedList: MatchPreviewItem[] = parsedRows.map((row) => {
-        const qNorm = normalizeVN(row.excelName);
-        const qNoAcc = removeAccentsVN(row.excelName);
+      const nameMatchesTarget = (targetNorm: string, targetNoAcc: string, excelRaw: string): 'exact' | 'no_accent' | null => {
+        const variants = [excelRaw];
+        const stripped = stripParenthetical(excelRaw);
+        if (stripped && stripped !== excelRaw) variants.push(stripped);
 
+        for (const v of variants) {
+          if (targetNorm && targetNorm === normalizeVN(v)) return 'exact';
+        }
+        for (const v of variants) {
+          if (targetNoAcc && targetNoAcc === removeAccentsVN(v)) return 'no_accent';
+        }
+        return null;
+      };
+
+      // Pass 1: Match each Excel row against households
+      const firstPass: MatchPreviewItem[] = parsedRows.map((row) => {
         const findHeadMatches = (restrictGroup: boolean): MatchCandidate[] => {
           const exact: MatchCandidate[] = [];
           const loose: MatchCandidate[] = [];
           for (const h of activeHouseholds) {
-            if (restrictGroup && row.detectedGroup && !groupMatches(h.self_management_group, row.detectedGroup)) {
-              continue;
-            }
+            const isSameGroup = groupMatches(h.self_management_group, row.detectedGroup);
+            if (restrictGroup && row.detectedGroup && !isSameGroup) continue;
+
             const info = headInfoByHh.get(h.id);
             if (!info || !info.norm) continue;
-            if (info.norm === qNorm) {
-              exact.push({ household: h, headName: info.name, matchedVia: 'head' });
-            } else if (info.noAccent === qNoAcc) {
-              loose.push({ household: h, headName: info.name, matchedVia: 'head' });
+
+            const hit = nameMatchesTarget(info.norm, info.noAccent, row.excelName);
+            if (hit === 'exact') {
+              exact.push({ household: h, headName: info.name, matchedVia: 'head', sameGroup: isSameGroup });
+            } else if (hit === 'no_accent') {
+              loose.push({ household: h, headName: info.name, matchedVia: 'head', sameGroup: isSameGroup });
             }
           }
           return exact.length > 0 ? exact : loose;
@@ -267,15 +391,15 @@ export const HouseholdAddressImporter: React.FC<HouseholdAddressImporterProps> =
           const found: MatchCandidate[] = [];
           const seenHh = new Set<string>();
           for (const h of activeHouseholds) {
-            if (restrictGroup && row.detectedGroup && !groupMatches(h.self_management_group, row.detectedGroup)) {
-              continue;
-            }
+            const isSameGroup = groupMatches(h.self_management_group, row.detectedGroup);
+            if (restrictGroup && row.detectedGroup && !isSameGroup) continue;
+
             const members = membersByHh.get(h.id) || [];
             const matchMember = members.find(
               (m) =>
                 m.status !== 'deceased' &&
                 m.status !== 'moved_out' &&
-                (normalizeVN(m.full_name) === qNorm || removeAccentsVN(m.full_name) === qNoAcc)
+                nameMatchesTarget(normalizeVN(m.full_name), removeAccentsVN(m.full_name), row.excelName) !== null
             );
             if (matchMember && !seenHh.has(h.id)) {
               seenHh.add(h.id);
@@ -285,6 +409,7 @@ export const HouseholdAddressImporter: React.FC<HouseholdAddressImporterProps> =
                 headName: info?.name || matchMember.full_name,
                 matchedVia: 'member',
                 matchedMemberName: matchMember.full_name,
+                sameGroup: isSameGroup,
               });
             }
           }
@@ -298,30 +423,80 @@ export const HouseholdAddressImporter: React.FC<HouseholdAddressImporterProps> =
         if (candidates.length === 0) candidates = findMemberMatches(false);
 
         if (candidates.length === 1) {
+          const c = candidates[0];
+          const isStrictSafe = c.matchedVia === 'head' && c.sameGroup;
+          if (isStrictSafe) {
+            return {
+              ...row,
+              status: 'matched',
+              candidates,
+              selectedHouseholdId: c.household.id,
+              checked: true,
+            };
+          }
+          // Member match or cross-group match -> move to 'ambiguous' for human review (not auto-applied!)
+          const reason =
+            c.matchedVia === 'member'
+              ? `Khớp qua thành viên (${c.matchedMemberName}), không phải Chủ hộ — hãy kiểm tra`
+              : `Khác Tổ (${row.detectedGroup} ≠ ${c.household.self_management_group || 'Chưa rõ tổ'}) — hãy kiểm tra`;
           return {
             ...row,
-            status: 'matched',
+            status: 'ambiguous',
+            ambiguousReason: reason,
             candidates,
-            selectedHouseholdId: candidates[0].household.id,
+            selectedHouseholdId: '',
+            checked: false,
           };
         }
+
         if (candidates.length > 1) {
           return {
             ...row,
             status: 'ambiguous',
+            ambiguousReason: `Trùng tên với ${candidates.length} hộ trong phần mềm — hãy chọn đúng hộ`,
             candidates,
             selectedHouseholdId: '',
+            checked: false,
           };
         }
+
         return {
           ...row,
           status: 'unmatched',
           candidates: [],
           selectedHouseholdId: '',
+          checked: false,
         };
       });
 
-      setPreviewItems(matchedList);
+      // Pass 2 (2-Way Duplicate Blocking): If >=2 Excel rows map to the SAME household ID (e.g., 1 person owns multiple houses),
+      // demote ALL of them to 'ambiguous' so we NEVER blindly overwrite with the wrong house!
+      const hhHitCount = new Map<string, number>();
+      firstPass.forEach((item) => {
+        if (item.status === 'matched' && item.selectedHouseholdId) {
+          hhHitCount.set(item.selectedHouseholdId, (hhHitCount.get(item.selectedHouseholdId) || 0) + 1);
+        }
+      });
+
+      const finalItems: MatchPreviewItem[] = firstPass.map((item) => {
+        if (
+          item.status === 'matched' &&
+          item.selectedHouseholdId &&
+          (hhHitCount.get(item.selectedHouseholdId) || 0) > 1
+        ) {
+          const count = hhHitCount.get(item.selectedHouseholdId)!;
+          return {
+            ...item,
+            status: 'ambiguous',
+            ambiguousReason: `Hộ này xuất hiện ${count} số nhà khác nhau trong Excel — hãy chọn 1 nhà chính`,
+            selectedHouseholdId: '',
+            checked: false,
+          };
+        }
+        return item;
+      });
+
+      setPreviewItems(finalItems);
       setPreviewTab('matched');
     } catch (err: any) {
       console.error('[HouseholdAddressImporter] Parse error:', err);
@@ -331,35 +506,121 @@ export const HouseholdAddressImporter: React.FC<HouseholdAddressImporterProps> =
     }
   };
 
+  // Compute items that will ACTUALLY be written, honoring:
+  // - checked (for matched tab) / selectedHouseholdId (for ambiguous tab)
+  // - onlyFillEmpty toggle (skip households that already have a non-empty address)
+  const effectiveItemsToApply = useMemo(() => {
+    if (!previewItems) return [];
+    const seenHhIds = new Set<string>();
+    const result: MatchPreviewItem[] = [];
+
+    for (const item of previewItems) {
+      if (!item.selectedHouseholdId) continue;
+      if (item.status === 'matched' && !item.checked) continue;
+
+      const orig = hhMap.get(item.selectedHouseholdId);
+      if (!orig) continue;
+
+      const hasExistingAddress = Boolean((orig.address || '').trim());
+      if (onlyFillEmpty && hasExistingAddress) continue;
+
+      if (seenHhIds.has(orig.id)) continue;
+      seenHhIds.add(orig.id);
+      result.push(item);
+    }
+    return result;
+  }, [previewItems, hhMap, onlyFillEmpty]);
+
+  const skippedHasAddressCount = useMemo(() => {
+    if (!previewItems || !onlyFillEmpty) return 0;
+    return previewItems.filter((item) => {
+      if (!item.selectedHouseholdId) return false;
+      if (item.status === 'matched' && !item.checked) return false;
+      const orig = hhMap.get(item.selectedHouseholdId);
+      return Boolean(orig && (orig.address || '').trim());
+    }).length;
+  }, [previewItems, hhMap, onlyFillEmpty]);
+
+  const handleDownloadBackupJson = () => {
+    const records: AddressBackupRecord[] = effectiveItemsToApply
+      .map((item) => {
+        const orig = hhMap.get(item.selectedHouseholdId);
+        if (!orig) return null;
+        return {
+          id: orig.id,
+          household_number: orig.household_number,
+          oldAddress: orig.address || '',
+          newAddress: item.formattedAddress,
+        };
+      })
+      .filter(Boolean) as AddressBackupRecord[];
+
+    const payload: AddressImportBackup = {
+      timestamp: new Date().toISOString(),
+      fileName: fileName || 'excel',
+      records,
+    };
+
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `DuPhong_DiaChi_HoDan_${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('Đã tải file dự phòng địa chỉ về máy!', 'success');
+  };
+
   const handleConfirmApply = async () => {
-    if (!previewItems) return;
-    const toApply = previewItems.filter((item) => item.selectedHouseholdId);
-    if (toApply.length === 0) {
-      showToast('Chưa có hộ nào được chọn để cập nhật.', 'warning');
+    if (effectiveItemsToApply.length === 0) {
+      showToast('Chưa có hộ nào đủ điều kiện để cập nhật.', 'warning');
       return;
     }
 
     try {
       setIsSaving(true);
-      const hhMap = new Map(householdsCache.map((h) => [h.id, h]));
-      const updatedMap = new Map<string, Household>();
+      const backupRecords: AddressBackupRecord[] = [];
+      const updatedList: Household[] = [];
 
-      toApply.forEach((item) => {
+      effectiveItemsToApply.forEach((item) => {
         const orig = hhMap.get(item.selectedHouseholdId);
         if (!orig) return;
-        updatedMap.set(orig.id, {
+
+        backupRecords.push({
+          id: orig.id,
+          household_number: orig.household_number,
+          oldAddress: orig.address || '',
+          newAddress: item.formattedAddress,
+        });
+
+        // SAFETY LAYER 2: ONLY touch `address`. Never modify any other field!
+        updatedList.push({
           ...orig,
           address: item.formattedAddress,
-          self_management_group: orig.self_management_group || item.detectedGroup || undefined,
         });
       });
 
-      const updatedList = Array.from(updatedMap.values());
+      // SAFETY LAYER 5: Save automatic undo backup BEFORE writing to DB
+      const backupSnapshot: AddressImportBackup = {
+        timestamp: new Date().toISOString(),
+        fileName,
+        records: backupRecords,
+      };
+      try {
+        localStorage.setItem(BACKUP_STORAGE_KEY, JSON.stringify(backupSnapshot));
+        setLastBackup(backupSnapshot);
+      } catch (storageErr) {
+        console.warn('[HouseholdAddressImporter] Could not persist undo backup in localStorage:', storageErr);
+      }
+
       await db.saveHouseholdsBulk(updatedList);
       await appCache.invalidate('households');
       window.dispatchEvent(new CustomEvent('db-changed', { detail: { table: 'households' } }));
 
-      showToast(`✅ Đã cập nhật địa chỉ thành công cho ${updatedList.length} hộ gia đình!`, 'success');
+      showToast(
+        `✅ Đã cập nhật địa chỉ thành công cho ${updatedList.length} hộ! (Đã lưu bản dự phòng để hoàn tác nếu cần)`,
+        'success'
+      );
       setPreviewItems(null);
       onDone?.();
     } catch (err: any) {
@@ -370,10 +631,95 @@ export const HouseholdAddressImporter: React.FC<HouseholdAddressImporterProps> =
     }
   };
 
-  const matchedCount = previewItems ? previewItems.filter((i) => i.status === 'matched').length : 0;
-  const ambiguousCount = previewItems ? previewItems.filter((i) => i.status === 'ambiguous').length : 0;
-  const unmatchedCount = previewItems ? previewItems.filter((i) => i.status === 'unmatched').length : 0;
-  const selectedTotal = previewItems ? previewItems.filter((i) => i.selectedHouseholdId).length : 0;
+  const handleUndoLastImport = async () => {
+    const backup = loadLastBackup();
+    if (!backup || backup.records.length === 0) {
+      showToast('Không có bản sao lưu nhập địa chỉ nào để hoàn tác.', 'warning');
+      return;
+    }
+
+    const ok = window.confirm(
+      `Bạn muốn KHÔI PHỤC lại địa chỉ cũ cho ${backup.records.length} hộ từ lần nhập file "${backup.fileName}"?\n\nToàn bộ địa chỉ của ${backup.records.length} hộ này sẽ quay về nguyên trạng trước khi nhập.`
+    );
+    if (!ok) return;
+
+    try {
+      setIsUndoing(true);
+      const latestHouseholds = await db.getHouseholds(true);
+      const latestMap = new Map(latestHouseholds.map((h) => [h.id, h]));
+      const toRestore: Household[] = [];
+
+      backup.records.forEach((rec) => {
+        const current = latestMap.get(rec.id);
+        if (!current) return;
+        toRestore.push({
+          ...current,
+          address: rec.oldAddress,
+        });
+      });
+
+      if (toRestore.length > 0) {
+        await db.saveHouseholdsBulk(toRestore);
+        await appCache.invalidate('households');
+        window.dispatchEvent(new CustomEvent('db-changed', { detail: { table: 'households' } }));
+      }
+
+      localStorage.removeItem(BACKUP_STORAGE_KEY);
+      setLastBackup(null);
+      showToast(`↩️ Đã hoàn tác khôi phục địa chỉ cũ cho ${toRestore.length} hộ gia đình!`, 'success');
+      onDone?.();
+    } catch (err: any) {
+      console.error('[HouseholdAddressImporter] Undo error:', err);
+      showToast(err?.message || 'Lỗi khi hoàn tác địa chỉ.', 'danger');
+    } finally {
+      setIsUndoing(false);
+    }
+  };
+
+  const matchedItems = useMemo(
+    () => (previewItems ? previewItems.filter((i) => i.status === 'matched') : []),
+    [previewItems]
+  );
+  const ambiguousItems = useMemo(
+    () => (previewItems ? previewItems.filter((i) => i.status === 'ambiguous') : []),
+    [previewItems]
+  );
+  const unmatchedItems = useMemo(
+    () => (previewItems ? previewItems.filter((i) => i.status === 'unmatched') : []),
+    [previewItems]
+  );
+
+  const visibleItems = useMemo(() => {
+    const base =
+      previewTab === 'matched'
+        ? matchedItems
+        : previewTab === 'ambiguous'
+        ? ambiguousItems
+        : unmatchedItems;
+
+    const q = removeAccentsVN(searchQuery);
+    if (!q) return base;
+    return base.filter(
+      (i) =>
+        removeAccentsVN(i.excelName).includes(q) ||
+        removeAccentsVN(i.formattedAddress).includes(q) ||
+        removeAccentsVN(i.detectedGroup).includes(q) ||
+        i.candidates.some(
+          (c) =>
+            removeAccentsVN(c.headName).includes(q) ||
+            removeAccentsVN(c.household.household_number).includes(q)
+        )
+    );
+  }, [previewTab, matchedItems, ambiguousItems, unmatchedItems, searchQuery]);
+
+  const allMatchedChecked =
+    matchedItems.length > 0 && matchedItems.every((i) => i.checked);
+
+  const toggleAllMatched = (checked: boolean) => {
+    setPreviewItems((prev) =>
+      prev ? prev.map((x) => (x.status === 'matched' ? { ...x, checked } : x)) : prev
+    );
+  };
 
   return (
     <>
@@ -405,7 +751,7 @@ export const HouseholdAddressImporter: React.FC<HouseholdAddressImporterProps> =
             cursor: isParsing ? 'wait' : 'pointer',
             whiteSpace: 'nowrap',
           }}
-          title="Nhập tự động Số nhà, Ngách, Ngõ, Đường từ file Excel vào đúng hộ khẩu"
+          title="Nhập an toàn Số nhà, Ngách, Ngõ, Đường từ file Excel vào đúng hộ khẩu"
         >
           <span>{isParsing ? '⏳ Đang đọc...' : '📍 Nhập địa chỉ Excel'}</span>
         </button>
@@ -429,42 +775,65 @@ export const HouseholdAddressImporter: React.FC<HouseholdAddressImporterProps> =
               📍 Tích hợp Địa chỉ (Số nhà, Ngách, Ngõ, Đường) từ file Excel
             </div>
             <div style={{ fontSize: '0.78rem', color: '#475569', marginTop: '2px', lineHeight: 1.45 }}>
-              Tự động đọc các cột <strong>Hộ / Số nhà / Ngách / Ngõ / Đường</strong> (hỗ trợ nhiều sheet theo từng Tổ), khớp vào đúng hộ gia đình và cho xem trước trước khi lưu.
+              Bảo vệ 5 lớp: chỉ cập nhật cột <strong>Địa chỉ</strong>, mặc định không ghi đè địa chỉ cũ, chặn trùng 2 chiều và có nút <strong>Hoàn tác</strong>.
             </div>
           </div>
-          <button
-            type="button"
-            disabled={isParsing}
-            onClick={() => fileInputRef.current?.click()}
-            style={{
-              padding: '8px 14px',
-              borderRadius: '8px',
-              border: 'none',
-              background: isParsing ? '#94a3b8' : '#0891b2',
-              color: '#ffffff',
-              fontWeight: 700,
-              fontSize: '0.8rem',
-              cursor: isParsing ? 'wait' : 'pointer',
-              whiteSpace: 'nowrap',
-            }}
-          >
-            {isParsing ? '⏳ Đang đọc Excel...' : '📤 Chọn file Excel địa chỉ'}
-          </button>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            {lastBackup && (
+              <button
+                type="button"
+                disabled={isUndoing}
+                onClick={handleUndoLastImport}
+                style={{
+                  padding: '8px 12px',
+                  borderRadius: '8px',
+                  border: '1.5px solid #f59e0b',
+                  background: '#fffbeb',
+                  color: '#b45309',
+                  fontWeight: 700,
+                  fontSize: '0.78rem',
+                  cursor: isUndoing ? 'wait' : 'pointer',
+                  whiteSpace: 'nowrap',
+                }}
+                title={`Khôi phục địa chỉ cũ cho ${lastBackup.records.length} hộ từ lần nhập gần nhất`}
+              >
+                {isUndoing ? '⏳ Đang khôi phục...' : `↩️ Hoàn tác (${lastBackup.records.length} hộ)`}
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={isParsing}
+              onClick={() => fileInputRef.current?.click()}
+              style={{
+                padding: '8px 14px',
+                borderRadius: '8px',
+                border: 'none',
+                background: isParsing ? '#94a3b8' : '#0891b2',
+                color: '#ffffff',
+                fontWeight: 700,
+                fontSize: '0.8rem',
+                cursor: isParsing ? 'wait' : 'pointer',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {isParsing ? '⏳ Đang đọc Excel...' : '📤 Chọn file Excel địa chỉ'}
+            </button>
+          </div>
         </div>
       )}
 
-      {/* Modal xem trước kết quả khớp địa chỉ trước khi lưu */}
+      {/* Modal xem trước kết quả khớp địa chỉ với 5 lớp bảo vệ an toàn */}
       {previewItems && (
         <div
           style={{
             position: 'fixed',
             inset: 0,
-            background: 'rgba(15, 23, 42, 0.55)',
+            background: 'rgba(15, 23, 42, 0.58)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
             zIndex: 2000,
-            padding: '14px',
+            padding: '12px',
           }}
           onClick={() => !isSaving && setPreviewItems(null)}
         >
@@ -473,23 +842,26 @@ export const HouseholdAddressImporter: React.FC<HouseholdAddressImporterProps> =
               background: '#ffffff',
               borderRadius: '16px',
               width: '100%',
-              maxWidth: '780px',
-              maxHeight: '88vh',
+              maxWidth: '860px',
+              maxHeight: '90vh',
               display: 'flex',
               flexDirection: 'column',
               overflow: 'hidden',
-              boxShadow: '0 25px 50px -12px rgba(0,0,0,0.25)',
+              boxShadow: '0 25px 50px -12px rgba(0,0,0,0.28)',
             }}
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header */}
-            <div style={{ padding: '14px 18px', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
+            <div style={{ padding: '14px 18px', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px' }}>
               <div>
                 <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: '#0f172a' }}>
-                  📍 Xem trước kết quả ghép địa chỉ hộ khẩu
+                  🛡️ Xem trước & kiểm duyệt ghép địa chỉ hộ khẩu
                 </h3>
-                <div style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '2px' }}>
-                  File: <strong>{fileName}</strong> • Đọc được <strong>{previewItems.length}</strong> dòng có tên & địa chỉ hợp lệ
+                <div style={{ fontSize: '0.79rem', color: '#475569', marginTop: '3px', lineHeight: 1.4 }}>
+                  File: <strong>{fileName}</strong> • Đọc được <strong>{previewItems.length}</strong> dòng hộ dân
+                  {skippedNoiseCount > 0 && (
+                    <span> • Đã tự lọc bỏ <strong>{skippedNoiseCount}</strong> dòng tổng kết / công trình công cộng</span>
+                  )}
                 </div>
               </div>
               <button
@@ -500,6 +872,39 @@ export const HouseholdAddressImporter: React.FC<HouseholdAddressImporterProps> =
               >
                 ✕
               </button>
+            </div>
+
+            {/* Safety control bar */}
+            <div style={{ padding: '10px 18px', background: '#f0fdf4', borderBottom: '1px solid #bbf7d0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem', fontWeight: 700, color: '#166534', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={onlyFillEmpty}
+                  onChange={(e) => setOnlyFillEmpty(e.target.checked)}
+                  style={{ width: '16px', height: '16px', accentColor: '#16a34a' }}
+                />
+                <span>
+                  Chỉ điền vào hộ đang trống địa chỉ (an toàn, không ghi đè địa chỉ cũ)
+                  {skippedHasAddressCount > 0 && (
+                    <span style={{ fontWeight: 600, color: '#0369a1' }}> — đang giữ nguyên {skippedHasAddressCount} hộ đã có ĐC</span>
+                  )}
+                </span>
+              </label>
+
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="🔍 Tìm tên, số nhà, Tổ..."
+                style={{
+                  padding: '5px 10px',
+                  borderRadius: '8px',
+                  border: '1px solid #cbd5e1',
+                  fontSize: '0.8rem',
+                  minWidth: '180px',
+                  background: '#fff',
+                }}
+              />
             </div>
 
             {/* Summary Tabs */}
@@ -518,7 +923,7 @@ export const HouseholdAddressImporter: React.FC<HouseholdAddressImporterProps> =
                   cursor: 'pointer',
                 }}
               >
-                ✅ Khớp chính xác ({matchedCount})
+                ✅ Khớp chuẩn 1-1 ({matchedItems.length})
               </button>
               <button
                 type="button"
@@ -534,7 +939,7 @@ export const HouseholdAddressImporter: React.FC<HouseholdAddressImporterProps> =
                   cursor: 'pointer',
                 }}
               >
-                ⚠️ Trùng tên cần chọn ({ambiguousCount})
+                ⚠️ Cần kiểm tra / Trùng ({ambiguousItems.length})
               </button>
               <button
                 type="button"
@@ -550,38 +955,83 @@ export const HouseholdAddressImporter: React.FC<HouseholdAddressImporterProps> =
                   cursor: 'pointer',
                 }}
               >
-                ❌ Chưa tìm thấy ({unmatchedCount})
+                ❌ Chưa tìm thấy ({unmatchedItems.length})
               </button>
             </div>
 
             {/* Body list */}
-            <div style={{ flex: 1, overflowY: 'auto', padding: '12px 18px' }}>
-              {previewItems.filter((i) => i.status === previewTab).length === 0 ? (
+            <div style={{ flex: 1, overflowY: 'auto', padding: '10px 18px' }}>
+              {visibleItems.length === 0 ? (
                 <div style={{ padding: '28px', textAlign: 'center', color: '#64748b', fontSize: '0.88rem' }}>
                   Không có dòng nào trong mục này.
                 </div>
               ) : (
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.83rem' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
                   <thead>
                     <tr style={{ background: '#f1f5f9', textAlign: 'left' }}>
+                      {previewTab === 'matched' && (
+                        <th style={{ padding: '8px 6px', width: '36px', textAlign: 'center' }}>
+                          <input
+                            type="checkbox"
+                            checked={allMatchedChecked}
+                            onChange={(e) => toggleAllMatched(e.target.checked)}
+                            title="Chọn / Bỏ chọn tất cả"
+                            style={{ width: '15px', height: '15px', accentColor: '#16a34a' }}
+                          />
+                        </th>
+                      )}
                       <th style={{ padding: '8px 10px' }}>Tên trong Excel</th>
                       <th style={{ padding: '8px 10px' }}>Địa chỉ sẽ ghép</th>
                       <th style={{ padding: '8px 10px' }}>Hộ khẩu khớp trong phần mềm</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {previewItems
-                      .filter((i) => i.status === previewTab)
-                      .map((item) => (
-                        <tr key={item.rowKey} style={{ borderBottom: '1px solid #e2e8f0' }}>
+                    {visibleItems.map((item) => {
+                      const targetHh = item.selectedHouseholdId ? hhMap.get(item.selectedHouseholdId) : undefined;
+                      const existingAddr = (targetHh?.address || '').trim();
+                      const blockedByExisting = Boolean(onlyFillEmpty && existingAddr);
+
+                      return (
+                        <tr
+                          key={item.rowKey}
+                          style={{
+                            borderBottom: '1px solid #e2e8f0',
+                            opacity: (item.status === 'matched' && !item.checked) || blockedByExisting ? 0.55 : 1,
+                          }}
+                        >
+                          {previewTab === 'matched' && (
+                            <td style={{ padding: '8px 6px', textAlign: 'center' }}>
+                              <input
+                                type="checkbox"
+                                checked={item.checked}
+                                onChange={(e) => {
+                                  const nextChecked = e.target.checked;
+                                  setPreviewItems((prev) =>
+                                    prev
+                                      ? prev.map((x) =>
+                                          x.rowKey === item.rowKey ? { ...x, checked: nextChecked } : x
+                                        )
+                                      : prev
+                                  );
+                                }}
+                                style={{ width: '15px', height: '15px', accentColor: '#16a34a' }}
+                              />
+                            </td>
+                          )}
                           <td style={{ padding: '8px 10px' }}>
                             <div style={{ fontWeight: 700, color: '#0f172a' }}>{item.excelName}</div>
                             {item.detectedGroup && (
                               <div style={{ fontSize: '0.73rem', color: '#64748b' }}>{item.detectedGroup}</div>
                             )}
                           </td>
-                          <td style={{ padding: '8px 10px', fontWeight: 600, color: '#0369a1' }}>
-                            {item.formattedAddress}
+                          <td style={{ padding: '8px 10px' }}>
+                            <div style={{ fontWeight: 600, color: '#0369a1' }}>{item.formattedAddress}</div>
+                            {existingAddr && (
+                              <div style={{ fontSize: '0.72rem', color: blockedByExisting ? '#b45309' : '#64748b', marginTop: '2px' }}>
+                                {blockedByExisting ? '🔒 Đang giữ ĐC cũ: ' : 'ĐC cũ: '}
+                                {existingAddr}
+                              </div>
+                            )}
                           </td>
                           <td style={{ padding: '8px 10px' }}>
                             {item.status === 'matched' && item.candidates[0] && (
@@ -590,41 +1040,49 @@ export const HouseholdAddressImporter: React.FC<HouseholdAddressImporterProps> =
                                   {item.candidates[0].household.household_number} • {item.candidates[0].headName}
                                 </div>
                                 <div style={{ fontSize: '0.73rem', color: '#64748b' }}>
-                                  {item.candidates[0].household.self_management_group || '—'}
-                                  {item.candidates[0].matchedVia === 'member'
-                                    ? ` (khớp qua thành viên: ${item.candidates[0].matchedMemberName})`
-                                    : ''}
+                                  {item.candidates[0].household.self_management_group || '—'} • Chủ hộ khớp chuẩn 1-1
                                 </div>
                               </div>
                             )}
                             {item.status === 'ambiguous' && (
-                              <select
-                                value={item.selectedHouseholdId}
-                                onChange={(e) => {
-                                  const nextId = e.target.value;
-                                  setPreviewItems((prev) =>
-                                    prev
-                                      ? prev.map((x) =>
-                                          x.rowKey === item.rowKey ? { ...x, selectedHouseholdId: nextId } : x
-                                        )
-                                      : prev
-                                  );
-                                }}
-                                style={{
-                                  width: '100%',
-                                  padding: '5px 8px',
-                                  borderRadius: '6px',
-                                  border: '1px solid #f59e0b',
-                                  fontSize: '0.8rem',
-                                }}
-                              >
-                                <option value="">-- Bỏ qua (chưa chọn) --</option>
-                                {item.candidates.map((c) => (
-                                  <option key={c.household.id} value={c.household.id}>
-                                    {c.household.household_number} - {c.headName} ({c.household.self_management_group || 'Chưa rõ tổ'})
-                                  </option>
-                                ))}
-                              </select>
+                              <div>
+                                {item.ambiguousReason && (
+                                  <div style={{ fontSize: '0.73rem', color: '#b45309', fontWeight: 600, marginBottom: '4px' }}>
+                                    ⚠️ {item.ambiguousReason}
+                                  </div>
+                                )}
+                                <select
+                                  value={item.selectedHouseholdId}
+                                  onChange={(e) => {
+                                    const nextId = e.target.value;
+                                    setPreviewItems((prev) =>
+                                      prev
+                                        ? prev.map((x) =>
+                                            x.rowKey === item.rowKey
+                                              ? { ...x, selectedHouseholdId: nextId, checked: Boolean(nextId) }
+                                              : x
+                                          )
+                                        : prev
+                                    );
+                                  }}
+                                  style={{
+                                    width: '100%',
+                                    padding: '5px 8px',
+                                    borderRadius: '6px',
+                                    border: '1px solid #f59e0b',
+                                    fontSize: '0.79rem',
+                                    background: '#fff',
+                                  }}
+                                >
+                                  <option value="">-- Bỏ qua (không cập nhật) --</option>
+                                  {item.candidates.map((c) => (
+                                    <option key={c.household.id} value={c.household.id}>
+                                      {c.household.household_number} - {c.headName} ({c.household.self_management_group || 'Chưa rõ tổ'})
+                                      {c.matchedVia === 'member' ? ` [TV: ${c.matchedMemberName}]` : ''}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
                             )}
                             {item.status === 'unmatched' && (
                               <span style={{ color: '#dc2626', fontSize: '0.78rem' }}>
@@ -633,7 +1091,8 @@ export const HouseholdAddressImporter: React.FC<HouseholdAddressImporterProps> =
                             )}
                           </td>
                         </tr>
-                      ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               )}
@@ -641,10 +1100,29 @@ export const HouseholdAddressImporter: React.FC<HouseholdAddressImporterProps> =
 
             {/* Footer */}
             <div style={{ padding: '12px 18px', borderTop: '1px solid #e2e8f0', background: '#f8fafc', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-              <div style={{ fontSize: '0.82rem', color: '#334155' }}>
-                Sẽ cập nhật địa chỉ cho <strong style={{ color: '#15803d', fontSize: '0.95rem' }}>{selectedTotal}</strong> hộ gia đình (không làm mất dữ liệu cũ).
+              <div style={{ fontSize: '0.81rem', color: '#334155' }}>
+                Sẽ cập nhật <strong>chỉ cột Địa chỉ</strong> cho{' '}
+                <strong style={{ color: '#15803d', fontSize: '0.96rem' }}>{effectiveItemsToApply.length}</strong> hộ
+                (tự lưu bản dự phòng để hoàn tác 1 bấm).
               </div>
-              <div style={{ display: 'flex', gap: '8px' }}>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  disabled={isSaving || effectiveItemsToApply.length === 0}
+                  onClick={handleDownloadBackupJson}
+                  style={{
+                    padding: '8px 12px',
+                    borderRadius: '8px',
+                    border: '1px solid #0284c7',
+                    background: '#f0f9ff',
+                    color: '#0369a1',
+                    fontWeight: 700,
+                    fontSize: '0.8rem',
+                    cursor: isSaving || effectiveItemsToApply.length === 0 ? 'not-allowed' : 'pointer',
+                  }}
+                >
+                  💾 Tải dự phòng
+                </button>
                 <button
                   type="button"
                   disabled={isSaving}
@@ -655,19 +1133,19 @@ export const HouseholdAddressImporter: React.FC<HouseholdAddressImporterProps> =
                 </button>
                 <button
                   type="button"
-                  disabled={isSaving || selectedTotal === 0}
+                  disabled={isSaving || effectiveItemsToApply.length === 0}
                   onClick={handleConfirmApply}
                   style={{
                     padding: '8px 16px',
                     borderRadius: '8px',
                     border: 'none',
-                    background: isSaving || selectedTotal === 0 ? '#94a3b8' : '#16a34a',
+                    background: isSaving || effectiveItemsToApply.length === 0 ? '#94a3b8' : '#16a34a',
                     color: '#fff',
                     fontWeight: 700,
-                    cursor: isSaving || selectedTotal === 0 ? 'not-allowed' : 'pointer',
+                    cursor: isSaving || effectiveItemsToApply.length === 0 ? 'not-allowed' : 'pointer',
                   }}
                 >
-                  {isSaving ? '⏳ Đang cập nhật...' : `✅ Xác nhận cập nhật ${selectedTotal} hộ`}
+                  {isSaving ? '⏳ Đang cập nhật...' : `✅ Xác nhận cập nhật ${effectiveItemsToApply.length} hộ`}
                 </button>
               </div>
             </div>
