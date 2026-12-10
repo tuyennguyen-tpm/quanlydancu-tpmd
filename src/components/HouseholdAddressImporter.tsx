@@ -4,7 +4,7 @@ import { db } from '../services/db';
 import { appCache } from '../services/cache';
 import type { Household, Resident } from '../types';
 import { showToast } from '../utils/toast';
-import { DEFAULT_ADMIN_ADDRESS, combineFullAddress } from '../utils/addressUtils';
+import { DEFAULT_ADMIN_ADDRESS, combineFullAddress, hasStreetAddress } from '../utils/addressUtils';
 
 interface ParsedExcelRow {
   rowKey: string;
@@ -528,7 +528,7 @@ export const HouseholdAddressImporter: React.FC<HouseholdAddressImporterProps> =
       const orig = hhMap.get(item.selectedHouseholdId);
       if (!orig) continue;
 
-      const hasExistingAddress = Boolean((orig.address || '').trim());
+      const hasExistingAddress = hasStreetAddress(orig.address || '', adminSuffix || DEFAULT_ADMIN_ADDRESS);
       if (onlyFillEmpty && hasExistingAddress) continue;
 
       if (seenHhIds.has(orig.id)) continue;
@@ -544,9 +544,9 @@ export const HouseholdAddressImporter: React.FC<HouseholdAddressImporterProps> =
       if (!item.selectedHouseholdId) return false;
       if (item.status === 'matched' && !item.checked) return false;
       const orig = hhMap.get(item.selectedHouseholdId);
-      return Boolean(orig && (orig.address || '').trim());
+      return Boolean(orig && hasStreetAddress(orig.address || '', adminSuffix || DEFAULT_ADMIN_ADDRESS));
     }).length;
-  }, [previewItems, hhMap, onlyFillEmpty]);
+  }, [previewItems, hhMap, onlyFillEmpty, adminSuffix]);
 
   const handleDownloadBackupJson = () => {
     const records: AddressBackupRecord[] = effectiveItemsToApply
@@ -658,15 +658,11 @@ export const HouseholdAddressImporter: React.FC<HouseholdAddressImporterProps> =
   const bulkSuffixPreview = useMemo(() => {
     const suffixClean = (bulkSuffixValue || '').trim();
     const candidates: Array<{ household: Household; oldAddress: string; newAddress: string }> = [];
-    let skippedEmpty = 0;
+    let emptyIncluded = 0;
     let skippedAlready = 0;
 
     for (const h of bulkSuffixHouseholds) {
       const oldAddr = (h.address || '').trim();
-      if (!oldAddr) {
-        skippedEmpty += 1;
-        continue;
-      }
       if (!suffixClean) {
         skippedAlready += 1;
         continue;
@@ -676,9 +672,10 @@ export const HouseholdAddressImporter: React.FC<HouseholdAddressImporterProps> =
         skippedAlready += 1;
         continue;
       }
+      if (!oldAddr) emptyIncluded += 1;
       candidates.push({ household: h, oldAddress: oldAddr, newAddress: nextAddr });
     }
-    return { candidates, skippedEmpty, skippedAlready };
+    return { candidates, emptyIncluded, skippedAlready };
   }, [bulkSuffixHouseholds, bulkSuffixValue]);
 
   const handleApplyBulkSuffix = async () => {
@@ -1153,7 +1150,9 @@ export const HouseholdAddressImporter: React.FC<HouseholdAddressImporterProps> =
                     {visibleItems.map((item) => {
                       const targetHh = item.selectedHouseholdId ? hhMap.get(item.selectedHouseholdId) : undefined;
                       const existingAddr = (targetHh?.address || '').trim();
-                      const blockedByExisting = Boolean(onlyFillEmpty && existingAddr);
+                      const blockedByExisting = Boolean(
+                        onlyFillEmpty && hasStreetAddress(existingAddr, adminSuffix || DEFAULT_ADMIN_ADDRESS)
+                      );
 
                       return (
                         <tr
@@ -1351,10 +1350,10 @@ export const HouseholdAddressImporter: React.FC<HouseholdAddressImporterProps> =
             <div style={{ padding: '14px 18px', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div>
                 <h3 style={{ margin: 0, fontSize: '1.02rem', fontWeight: 800, color: '#0f172a' }}>
-                  🏛️ Nối địa chỉ hành chính hàng loạt cho các hộ đã có số nhà
+                  🏛️ Nối địa chỉ hành chính cho TẤT CẢ hộ dân
                 </h3>
                 <div style={{ fontSize: '0.78rem', color: '#475569', marginTop: '2px' }}>
-                  Tự bỏ qua hộ đang trống địa chỉ ({bulkSuffixPreview.skippedEmpty} hộ) và hộ đã có sẵn đuôi hành chính ({bulkSuffixPreview.skippedAlready} hộ).
+                  Bao gồm cả <strong>{bulkSuffixPreview.emptyIncluded}</strong> hộ chưa có số nhà/đường (sau này bổ sung số nhà vẫn tự ghép chuẩn). Tự bỏ qua {bulkSuffixPreview.skippedAlready} hộ đã có sẵn đuôi hành chính.
                 </div>
               </div>
               <button
@@ -1426,7 +1425,9 @@ export const HouseholdAddressImporter: React.FC<HouseholdAddressImporterProps> =
                         <td style={{ padding: '7px 10px', fontWeight: 700, whiteSpace: 'nowrap' }}>
                           {household.household_number}
                         </td>
-                        <td style={{ padding: '7px 10px', color: '#475569' }}>{oldAddress}</td>
+                        <td style={{ padding: '7px 10px', color: oldAddress ? '#475569' : '#94a3b8', fontStyle: oldAddress ? 'normal' : 'italic' }}>
+                          {oldAddress || '(Chưa có số nhà/đường)'}
+                        </td>
                         <td style={{ padding: '7px 10px', fontWeight: 600, color: '#0369a1' }}>{newAddress}</td>
                       </tr>
                     ))}

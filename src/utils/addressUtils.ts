@@ -79,3 +79,15 @@ export const splitFullAddress = (
     adminPart: defaultAdmin,
   };
 };
+
+/**
+ * Kiểm tra hộ đã có phần địa chỉ chi tiết (Số nhà / Ngõ / Đường) hay chưa.
+ * Trả về false nếu địa chỉ đang trống HOẶC mới chỉ có đuôi hành chính mặc định.
+ */
+export const hasStreetAddress = (
+  fullAddress: string,
+  defaultAdmin: string = DEFAULT_ADMIN_ADDRESS
+): boolean => {
+  return Boolean(splitFullAddress(fullAddress, defaultAdmin).streetPart.trim());
+};
+
