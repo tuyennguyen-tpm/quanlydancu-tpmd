@@ -23,6 +23,7 @@ import { showToast } from '../utils/toast';
 import { formatDateVN, autoFormatDateInput } from '../utils/dateUtils';
 import type { GiftRecord, Household, IncomeLevel, Resident } from '../types';
 import { INCOME_LEVELS, INCOME_LEVEL_MAP, getEffectiveIncomeLevel, formatIncomeVND } from '../utils/incomeUtils';
+import { formatHouseholdCodeFromCccd } from '../utils/householdCodeUtils';
 import { GIFT_OCCASION_PRESETS, getGiftCountInYear, getGiftHistory, getGiftsByYear, getGiftYears, getTotalGiftValueInYear } from '../utils/giftUtils';
 import ExcelJS from 'exceljs';
 import { VoiceInputButton } from '../components/VoiceInputButton';
@@ -3477,7 +3478,14 @@ const Households = () => {
                           <input 
                             type="text" 
                             value={newHeadCccd} 
-                            onChange={(e) => setNewHeadCccd(e.target.value)} 
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setNewHeadCccd(val);
+                              if (!editingHousehold) {
+                                const autoCode = formatHouseholdCodeFromCccd(val);
+                                if (autoCode) setHouseholdNumber(autoCode);
+                              }
+                            }} 
                             placeholder="Số CCCD"
                           />
                         </div>
@@ -3521,7 +3529,15 @@ const Households = () => {
               {(!createNewHead || editingHousehold) && (
                 <div className="form-group">
                   <label>Chủ hộ (Chọn từ nhân khẩu có sẵn trong hộ)</label>
-                  <select value={headId} onChange={(e) => setHeadId(e.target.value)}>
+                  <select value={headId} onChange={(e) => {
+                    const nextHeadId = e.target.value;
+                    setHeadId(nextHeadId);
+                    if (!editingHousehold && nextHeadId) {
+                      const picked = residents.find(r => r.id === nextHeadId);
+                      const autoCode = formatHouseholdCodeFromCccd(picked?.cccd);
+                      if (autoCode) setHouseholdNumber(autoCode);
+                    }
+                  }}>
                     <option value="">-- Chưa chọn / Chưa lập nhân khẩu --</option>
                     {(editingHousehold 
                       ? residents.filter(r => r.household_id === editingHousehold.id) 

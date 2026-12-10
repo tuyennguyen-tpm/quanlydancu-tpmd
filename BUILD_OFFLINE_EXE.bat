@@ -37,8 +37,8 @@ echo.
 echo [BUOC 2/2] Dang xuat file .EXE Offline ra thu muc goc...
 
 set "OUT_EXE="
-if exist "dist-electron\QuanLyDanCuTDPQuangGiao 0.0.0.exe" set "OUT_EXE=dist-electron\QuanLyDanCuTDPQuangGiao 0.0.0.exe"
 if exist "dist-electron\QuanLyDanCuTDPQuangGiao Setup 0.0.0.exe" set "OUT_EXE=dist-electron\QuanLyDanCuTDPQuangGiao Setup 0.0.0.exe"
+if not defined OUT_EXE if exist "dist-electron\QuanLyDanCuTDPQuangGiao 0.0.0.exe" set "OUT_EXE=dist-electron\QuanLyDanCuTDPQuangGiao 0.0.0.exe"
 
 if defined OUT_EXE (
     copy /y "%OUT_EXE%" "QuanLyDanCuTDPQuangGiao_OFFLINE.exe" >nul

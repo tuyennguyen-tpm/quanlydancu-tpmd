@@ -34,6 +34,7 @@ import InvitationTemplates from './pages/InvitationTemplates';
 import HealthCare from './pages/HealthCare';
 import { VirtualAssistant } from './components/VirtualAssistant';
 import { CadastralMapUploader } from './components/CadastralMapUploader';
+import { HouseholdCodeStandardizer } from './components/HouseholdCodeStandardizer';
 import { MobileHomeLauncher, MobileBottomNav, PUBLIC_SERVICE_PORTAL_URL } from './components/MobileHomeLauncher';
 import { speakVietnamese, getTingChimeDataUrl } from './utils/tts';
 import { 
@@ -5733,6 +5734,9 @@ const App = () => {
                   )}
                 </div>
               </div>
+
+              {/* ─── Chuẩn hóa số hộ khẩu sang HK-6 số cuối CCCD ─── */}
+              <HouseholdCodeStandardizer />
 
               {/* ─── Bản đồ địa chính / Quy hoạch (.dwg / .pdf / ảnh) ─── */}
               <CadastralMapUploader

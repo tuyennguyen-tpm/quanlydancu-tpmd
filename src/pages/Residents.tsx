@@ -23,6 +23,7 @@ import { calculateExactAge, formatDateVN, autoFormatDateInput } from '../utils/d
 import type { Resident, Household } from '../types';
 import ExcelJS from 'exceljs';
 import { VoiceInputButton } from '../components/VoiceInputButton';
+import { formatHouseholdCodeFromCccd } from '../utils/householdCodeUtils';
 import { FilterToggleButton, FilterDropdownPanel, ExportDropdownButton } from '../components/ToolbarDropdowns';
 
 
@@ -1883,10 +1884,11 @@ const Residents = ({ viewMode = 'all' }: ResidentsProps) => {
               policy_type: 'none'
             };
 
+            const cccdAutoCode = formatHouseholdCodeFromCccd(cccd || (matched ? matched.cccd : ''));
             householdsToSave.push({
               ...baseHh,
               id: currentHouseholdId,
-              household_number: csvHhNum || (existingHh ? existingHh.household_number : `HH${(currentHouseholdNumber).toString().slice(-6)}`),
+              household_number: cccdAutoCode || csvHhNum || (existingHh ? existingHh.household_number : `HK-${(currentHouseholdNumber).toString().slice(-6)}`),
               address: permAddress || (existingHh ? existingHh.address : ''),
               self_management_group: selfManagementGroupVal || (existingHh ? existingHh.self_management_group : ''),
               head_of_household_id: residentId,
@@ -1906,10 +1908,11 @@ const Residents = ({ viewMode = 'all' }: ResidentsProps) => {
                policy_type: 'none'
              };
 
+             const cccdAutoCode = formatHouseholdCodeFromCccd(cccd || (matched ? matched.cccd : ''));
              householdsToSave.push({
                ...baseHh,
                id: currentHouseholdId,
-               household_number: csvHhNum || (existingHh ? existingHh.household_number : `HH${(currentHouseholdNumber).toString().slice(-6)}`),
+               household_number: cccdAutoCode || csvHhNum || (existingHh ? existingHh.household_number : `HK-${(currentHouseholdNumber).toString().slice(-6)}`),
                address: permAddress || (existingHh ? existingHh.address : ''),
                self_management_group: selfManagementGroupVal || (existingHh ? existingHh.self_management_group : ''),
                head_of_household_id: existingHh ? existingHh.head_of_household_id : null,
