@@ -1557,11 +1557,16 @@ const Finance = ({ initialType = 'all' }: FinanceProps) => {
     
     let leaderName = localStorage.getItem('leader_name') || 'Kim Tuyến';
     let leaderSigUrl = '';
+    let nguoiLapName = 'Ban Quản lý Quỹ';
+    let nguoiLapSigUrl = '';
     try {
       const sigs = JSON.parse(localStorage.getItem('official_signatures') || '[]');
       const toTruong = sigs.find((s: {id:string;name:string;signatureUrl?:string}) => s.id === 'to_truong');
       if (toTruong?.name?.trim()) leaderName = toTruong.name.trim();
       if (toTruong?.signatureUrl?.trim()) leaderSigUrl = toTruong.signatureUrl.trim();
+      const nlp = sigs.find((s: {id:string;name:string;signatureUrl?:string}) => s.id === 'nguoi_lap_phieu');
+      if (nlp?.name?.trim()) nguoiLapName = nlp.name.trim();
+      if (nlp?.signatureUrl?.trim()) nguoiLapSigUrl = nlp.signatureUrl.trim();
     } catch { /* ignore */ }
 
     const fundHeadersHtml = fundNames.map(name => `<th>${name}</th>`).join('');
@@ -1773,7 +1778,10 @@ const Finance = ({ initialType = 'all' }: FinanceProps) => {
             <td>
               <div class="signature-title">NGƯỜI LẬP PHIẾU</div>
               <div style="font-style: italic; font-size: 11pt; color: #555; margin-top: -65px; margin-bottom: 50px;">(Ký, ghi rõ họ tên)</div>
-              <div class="signature-name" style="margin-top: 80px;">Ban Quản lý Quỹ</div>
+              <div style="height: 80px; display: flex; align-items: center; justify-content: center; margin: 0 auto 5px auto;">
+                ${nguoiLapSigUrl ? `<img src="${nguoiLapSigUrl}" alt="Chữ ký" style="height: 80px; max-height: 80px; max-width: 180px; object-fit: contain;" />` : ''}
+              </div>
+              <div class="signature-name">${nguoiLapName}</div>
             </td>
             <td>
               <div class="signature-title">TỔ TRƯỞNG TỔ DÂN PHỐ</div>
@@ -1912,11 +1920,16 @@ const Finance = ({ initialType = 'all' }: FinanceProps) => {
 
     let leaderName = localStorage.getItem('leader_name') || 'Kim Tuyến';
     let leaderSigUrl = '';
+    let nguoiLapName = 'Ban Quản lý Quỹ';
+    let nguoiLapSigUrl = '';
     try {
       const sigs = JSON.parse(localStorage.getItem('official_signatures') || '[]');
       const toTruong = sigs.find((s: {id:string;name:string;signatureUrl?:string}) => s.id === 'to_truong');
       if (toTruong?.name?.trim()) leaderName = toTruong.name.trim();
       if (toTruong?.signatureUrl?.trim()) leaderSigUrl = toTruong.signatureUrl.trim();
+      const nlp = sigs.find((s: {id:string;name:string;signatureUrl?:string}) => s.id === 'nguoi_lap_phieu');
+      if (nlp?.name?.trim()) nguoiLapName = nlp.name.trim();
+      if (nlp?.signatureUrl?.trim()) nguoiLapSigUrl = nlp.signatureUrl.trim();
     } catch { /* ignore */ }
 
     const headResident = members.find(r => r.id === household.head_of_household_id || r.is_head);
@@ -3345,11 +3358,16 @@ const Finance = ({ initialType = 'all' }: FinanceProps) => {
     
     let leaderName = localStorage.getItem('leader_name') || 'Kim Tuyến';
     let leaderSigUrl = '';
+    let nguoiLapName = 'Ban Quản lý Quỹ';
+    let nguoiLapSigUrl = '';
     try {
       const sigs = JSON.parse(localStorage.getItem('official_signatures') || '[]');
       const toTruong = sigs.find((s: {id:string;name:string;signatureUrl?:string}) => s.id === 'to_truong');
       if (toTruong?.name?.trim()) leaderName = toTruong.name.trim();
       if (toTruong?.signatureUrl?.trim()) leaderSigUrl = toTruong.signatureUrl.trim();
+      const nlp = sigs.find((s: {id:string;name:string;signatureUrl?:string}) => s.id === 'nguoi_lap_phieu');
+      if (nlp?.name?.trim()) nguoiLapName = nlp.name.trim();
+      if (nlp?.signatureUrl?.trim()) nguoiLapSigUrl = nlp.signatureUrl.trim();
     } catch { /* ignore */ }
 
     const today = new Date();
@@ -3926,11 +3944,13 @@ const Finance = ({ initialType = 'all' }: FinanceProps) => {
       return sum + val;
     }, 0);
 
-    // Tải chữ ký động cho Kế toán trưởng & Thủ quỹ
+    // Tải chữ ký động cho Kế toán trưởng, Thủ quỹ & Người lập phiếu
     let keToanName = '';
     let keToanSigUrl = '';
     let thuQuyName = '';
     let thuQuySigUrl = '';
+    let nguoiLapName = 'Ban Quản lý Quỹ';
+    let nguoiLapSigUrl = '';
     try {
       const sigs = JSON.parse(localStorage.getItem('official_signatures') || '[]');
       const kt = sigs.find((s: any) => s.id === 'ke_toan');
@@ -3940,6 +3960,10 @@ const Finance = ({ initialType = 'all' }: FinanceProps) => {
       const tq = sigs.find((s: any) => s.id === 'thu_quy');
       if (tq?.name?.trim()) thuQuyName = tq.name.trim();
       if (tq?.signatureUrl?.trim()) thuQuySigUrl = tq.signatureUrl.trim();
+
+      const nlp = sigs.find((s: any) => s.id === 'nguoi_lap_phieu');
+      if (nlp?.name?.trim()) nguoiLapName = nlp.name.trim();
+      if (nlp?.signatureUrl?.trim()) nguoiLapSigUrl = nlp.signatureUrl.trim();
     } catch { /* ignore */ }
 
     const paidFundsRowsHtml = fundNames.map((fundName, idx) => {
@@ -4123,7 +4147,12 @@ const Finance = ({ initialType = 'all' }: FinanceProps) => {
               </div>
               <strong>${thuQuyName}</strong>
             </td>
-            <td style="vertical-align: bottom;"><strong>Ban Quản lý Quỹ</strong></td>
+            <td style="vertical-align: bottom; height: 55px; padding-top: 4px;">
+              <div style="height: 38px; display: flex; align-items: center; justify-content: center; margin-bottom: 1px;">
+                ${nguoiLapSigUrl ? `<img src="${nguoiLapSigUrl}" alt="Chữ ký" style="height: 38px; max-height: 38px; max-width: 100px; object-fit: contain;" />` : ''}
+              </div>
+              <strong>${nguoiLapName}</strong>
+            </td>
             <td style="vertical-align: bottom;"><strong>${headName}</strong></td>
           </tr>
         </table>
@@ -4227,11 +4256,16 @@ const Finance = ({ initialType = 'all' }: FinanceProps) => {
 
     let leaderName = localStorage.getItem('leader_name') || 'Kim Tuyến';
     let leaderSigUrl = '';
+    let nguoiLapName = 'Ban Quản lý Quỹ';
+    let nguoiLapSigUrl = '';
     try {
       const sigs = JSON.parse(localStorage.getItem('official_signatures') || '[]');
       const toTruong = sigs.find((s: {id:string;name:string;signatureUrl?:string}) => s.id === 'to_truong');
       if (toTruong?.name?.trim()) leaderName = toTruong.name.trim();
       if (toTruong?.signatureUrl?.trim()) leaderSigUrl = toTruong.signatureUrl.trim();
+      const nlp = sigs.find((s: {id:string;name:string;signatureUrl?:string}) => s.id === 'nguoi_lap_phieu');
+      if (nlp?.name?.trim()) nguoiLapName = nlp.name.trim();
+      if (nlp?.signatureUrl?.trim()) nguoiLapSigUrl = nlp.signatureUrl.trim();
     } catch { /* ignore */ }
 
     const sortedList = [...listToPrint].sort((a, b) => {
@@ -4560,11 +4594,16 @@ const Finance = ({ initialType = 'all' }: FinanceProps) => {
 
     let leaderName = localStorage.getItem('leader_name') || 'Kim Tuyến';
     let leaderSigUrl = '';
+    let nguoiLapName = 'Ban Quản lý Quỹ';
+    let nguoiLapSigUrl = '';
     try {
       const sigs = JSON.parse(localStorage.getItem('official_signatures') || '[]');
       const toTruong = sigs.find((s: {id:string;name:string;signatureUrl?:string}) => s.id === 'to_truong');
       if (toTruong?.name?.trim()) leaderName = toTruong.name.trim();
       if (toTruong?.signatureUrl?.trim()) leaderSigUrl = toTruong.signatureUrl.trim();
+      const nlp = sigs.find((s: {id:string;name:string;signatureUrl?:string}) => s.id === 'nguoi_lap_phieu');
+      if (nlp?.name?.trim()) nguoiLapName = nlp.name.trim();
+      if (nlp?.signatureUrl?.trim()) nguoiLapSigUrl = nlp.signatureUrl.trim();
     } catch { /* ignore */ }
 
     // Sắp xếp hộ dân theo Tổ/Cụm rồi đến tên chủ hộ trước khi in
@@ -4751,11 +4790,16 @@ const Finance = ({ initialType = 'all' }: FinanceProps) => {
 
     let leaderName = localStorage.getItem('leader_name') || 'Kim Tuyến';
     let leaderSigUrl = '';
+    let nguoiLapName = 'Ban Quản lý Quỹ';
+    let nguoiLapSigUrl = '';
     try {
       const sigs = JSON.parse(localStorage.getItem('official_signatures') || '[]');
       const toTruong = sigs.find((s: {id:string;name:string;signatureUrl?:string}) => s.id === 'to_truong');
       if (toTruong?.name?.trim()) leaderName = toTruong.name.trim();
       if (toTruong?.signatureUrl?.trim()) leaderSigUrl = toTruong.signatureUrl.trim();
+      const nlp = sigs.find((s: {id:string;name:string;signatureUrl?:string}) => s.id === 'nguoi_lap_phieu');
+      if (nlp?.name?.trim()) nguoiLapName = nlp.name.trim();
+      if (nlp?.signatureUrl?.trim()) nguoiLapSigUrl = nlp.signatureUrl.trim();
     } catch { /* ignore */ }
 
     // Sắp xếp hộ dân theo Tổ/Cụm rồi đến tên chủ hộ trước khi in
