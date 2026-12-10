@@ -27,6 +27,7 @@ import { formatHouseholdCodeFromCccd } from '../utils/householdCodeUtils';
 import { GIFT_OCCASION_PRESETS, getGiftCountInYear, getGiftHistory, getGiftsByYear, getGiftYears, getTotalGiftValueInYear } from '../utils/giftUtils';
 import ExcelJS from 'exceljs';
 import { VoiceInputButton } from '../components/VoiceInputButton';
+import { HouseholdAddressImporter } from '../components/HouseholdAddressImporter';
 import { parseCoordinatesFromText } from '../utils/geoUtils';
 
 
@@ -2638,6 +2639,10 @@ const Households = () => {
                 </>
               )}
             </div>
+
+            {!isGuest && (
+              <HouseholdAddressImporter compactTrigger />
+            )}
 
             {canPrintExport && (
               <div style={{ position: 'relative' }}>

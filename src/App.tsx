@@ -35,6 +35,7 @@ import HealthCare from './pages/HealthCare';
 import { VirtualAssistant } from './components/VirtualAssistant';
 import { CadastralMapUploader } from './components/CadastralMapUploader';
 import { HouseholdCodeStandardizer } from './components/HouseholdCodeStandardizer';
+import { HouseholdAddressImporter } from './components/HouseholdAddressImporter';
 import { MobileHomeLauncher, MobileBottomNav, PUBLIC_SERVICE_PORTAL_URL } from './components/MobileHomeLauncher';
 import { speakVietnamese, getTingChimeDataUrl } from './utils/tts';
 import { 
@@ -5737,6 +5738,9 @@ const App = () => {
 
               {/* ─── Chuẩn hóa số hộ khẩu sang HK-6 số cuối CCCD ─── */}
               <HouseholdCodeStandardizer />
+
+              {/* ─── Tích hợp địa chỉ (Số nhà, Ngách, Ngõ, Đường) từ Excel ─── */}
+              <HouseholdAddressImporter />
 
               {/* ─── Bản đồ địa chính / Quy hoạch (.dwg / .pdf / ảnh) ─── */}
               <CadastralMapUploader
