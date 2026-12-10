@@ -2061,7 +2061,11 @@ const Households = () => {
     // ── Bảng thông thường (không phải liệt sỹ) ──
     const rows = filteredHouseholds.map((h, idx) => {
       const headName = getHeadName(h);
-      const headRes = h.head_of_household_id ? residents.find(r => r.id === h.head_of_household_id) : undefined;
+      const hhMembersAll = residentsByHouseholdMap.get(h.id) || [];
+      const headRes = (h.head_of_household_id ? hhMembersAll.find(r => r.id === h.head_of_household_id) : undefined)
+        || hhMembersAll.find(r => r.is_head)
+        || (h.head_of_household_id ? residents.find(r => r.id === h.head_of_household_id) : undefined);
+      const headDob = headRes?.dob ? formatToDisplayDate(headRes.dob) : '';
       const headCccd = headRes?.cccd || '';
       const headCccdIssueDate = headRes?.cccd_issue_date ? formatToDisplayDate(headRes.cccd_issue_date) : '';
       const members = getHouseholdMembers(h.id);
@@ -2075,6 +2079,7 @@ const Households = () => {
         ${showTdpCol ? `<td style="padding:7px 8px;font-weight:600;color:#1e3a8a">${h.user_id ? (tdpMap[h.user_id] || '—') : '—'}</td>` : ''}
         <td style="padding:7px 8px;font-weight:600">${h.household_number}</td>
         <td style="padding:7px 8px;white-space:nowrap">${headName}</td>
+        <td style="padding:7px 8px;text-align:center;white-space:nowrap">${headDob}</td>
         <td style="padding:7px 8px;text-align:center;font-family:monospace">${headCccd}</td>
         <td style="padding:7px 8px;text-align:center">${headCccdIssueDate}</td>
         <td style="padding:7px 8px">${h.address}</td>
@@ -2116,6 +2121,7 @@ const Households = () => {
         ${showTdpCol ? '<th style="width:110px">Tổ dân phố</th>' : ''}
         <th style="width:90px">Số hộ khẩu</th>
         <th>Chủ hộ</th>
+        <th style="width:95px">Ngày sinh</th>
         <th style="width:110px">Số CCCD</th>
         <th style="width:95px">Ngày cấp</th>
         <th>Địa chỉ</th>
