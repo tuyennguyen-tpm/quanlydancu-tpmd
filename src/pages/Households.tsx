@@ -2302,7 +2302,7 @@ const Households = () => {
       const ws = workbook.addWorksheet('Danh sach ho dan');
       const isAllView = !localStorage.getItem('selected_tdp_user_id') || localStorage.getItem('selected_tdp_user_id') === 'all';
       const showTdpCol = isAllView && (localStorage.getItem('user_role') === 'ward_admin' || localStorage.getItem('user_role') === 'super_admin');
-      const maxCol = showTdpCol ? 'K' : 'J';
+      const maxCol = showTdpCol ? 'L' : 'K';
 
       // Tiêu đề
       ws.mergeCells(`A1:${maxCol}1`);
@@ -2321,8 +2321,8 @@ const Households = () => {
 
       // Header row
       const headers = showTdpCol 
-        ? ['STT', 'Tổ dân phố', 'Số hộ khẩu', 'Chủ hộ', 'Số CCCD', 'Ngày cấp CCCD', 'Địa chỉ', 'Số nhân khẩu', 'Tổ tự quản', 'Diện chính sách', 'Ghi chú']
-        : ['STT', 'Số hộ khẩu', 'Chủ hộ', 'Số CCCD', 'Ngày cấp CCCD', 'Địa chỉ', 'Số nhân khẩu', 'Tổ tự quản', 'Diện chính sách', 'Ghi chú'];
+        ? ['STT', 'Tổ dân phố', 'Số hộ khẩu', 'Chủ hộ', 'Ngày sinh', 'Số CCCD', 'Ngày cấp CCCD', 'Địa chỉ', 'Số nhân khẩu', 'Tổ tự quản', 'Diện chính sách', 'Ghi chú']
+        : ['STT', 'Số hộ khẩu', 'Chủ hộ', 'Ngày sinh', 'Số CCCD', 'Ngày cấp CCCD', 'Địa chỉ', 'Số nhân khẩu', 'Tổ tự quản', 'Diện chính sách', 'Ghi chú'];
       const headerRow = ws.addRow(headers);
       headerRow.height = 26;
       headerRow.eachCell(cell => {
@@ -2338,7 +2338,11 @@ const Households = () => {
       // Data rows
       filteredHouseholds.forEach((h, idx) => {
         const headName = getHeadName(h);
-        const headRes = h.head_of_household_id ? residents.find(r => r.id === h.head_of_household_id) : undefined;
+        const hhMembersAll = residentsByHouseholdMap.get(h.id) || [];
+        const headRes = (h.head_of_household_id ? hhMembersAll.find(r => r.id === h.head_of_household_id) : undefined)
+          || hhMembersAll.find(r => r.is_head)
+          || (h.head_of_household_id ? residents.find(r => r.id === h.head_of_household_id) : undefined);
+        const headDob = headRes?.dob ? formatToDisplayDate(headRes.dob) : '';
         const headCccd = headRes?.cccd || '';
         const headCccdIssueDate = headRes?.cccd_issue_date ? formatToDisplayDate(headRes.cccd_issue_date) : '';
         const memberCount = getHouseholdMembers(h.id).filter(m => m.status !== 'deceased').length;
@@ -2348,6 +2352,7 @@ const Households = () => {
           h.user_id ? (tdpMap[h.user_id] || '—') : '—',
           h.household_number,
           headName,
+          headDob,
           headCccd,
           headCccdIssueDate,
           h.address,
@@ -2359,6 +2364,7 @@ const Households = () => {
           idx + 1,
           h.household_number,
           headName,
+          headDob,
           headCccd,
           headCccdIssueDate,
           h.address,
@@ -2377,6 +2383,25 @@ const Households = () => {
           dataRow.getCell(4).alignment = { horizontal: 'left', vertical: 'middle' };
           dataRow.getCell(5).alignment = { horizontal: 'center', vertical: 'middle' };
           dataRow.getCell(6).alignment = { horizontal: 'center', vertical: 'middle' };
+          dataRow.getCell(7).alignment = { horizontal: 'center', vertical: 'middle' };
+          dataRow.getCell(8).alignment = { horizontal: 'left', vertical: 'middle' };
+          dataRow.getCell(9).alignment = { horizontal: 'center', vertical: 'middle' };
+          dataRow.getCell(10).alignment = { horizontal: 'center', vertical: 'middle' };
+          dataRow.getCell(11).alignment = { horizontal: 'center', vertical: 'middle' };
+          if (h.policy_type !== 'none') {
+            const color = h.policy_type === 'poor' ? 'FFEF4444'
+              : h.policy_type === 'near_poor' ? 'FFF97316'
+              : h.policy_type === 'policy_family' ? 'FF3B82F6'
+              : 'FF8B5CF6';
+            dataRow.getCell(11).font = { color: { argb: color }, bold: true, name: 'Times New Roman', size: 11 };
+          }
+        } else {
+          dataRow.getCell(1).alignment = { horizontal: 'center', vertical: 'middle' };
+          dataRow.getCell(2).alignment = { horizontal: 'center', vertical: 'middle' };
+          dataRow.getCell(3).alignment = { horizontal: 'left', vertical: 'middle' };
+          dataRow.getCell(4).alignment = { horizontal: 'center', vertical: 'middle' };
+          dataRow.getCell(5).alignment = { horizontal: 'center', vertical: 'middle' };
+          dataRow.getCell(6).alignment = { horizontal: 'center', vertical: 'middle' };
           dataRow.getCell(7).alignment = { horizontal: 'left', vertical: 'middle' };
           dataRow.getCell(8).alignment = { horizontal: 'center', vertical: 'middle' };
           dataRow.getCell(9).alignment = { horizontal: 'center', vertical: 'middle' };
@@ -2387,23 +2412,6 @@ const Households = () => {
               : h.policy_type === 'policy_family' ? 'FF3B82F6'
               : 'FF8B5CF6';
             dataRow.getCell(10).font = { color: { argb: color }, bold: true, name: 'Times New Roman', size: 11 };
-          }
-        } else {
-          dataRow.getCell(1).alignment = { horizontal: 'center', vertical: 'middle' };
-          dataRow.getCell(2).alignment = { horizontal: 'center', vertical: 'middle' };
-          dataRow.getCell(3).alignment = { horizontal: 'left', vertical: 'middle' };
-          dataRow.getCell(4).alignment = { horizontal: 'center', vertical: 'middle' };
-          dataRow.getCell(5).alignment = { horizontal: 'center', vertical: 'middle' };
-          dataRow.getCell(6).alignment = { horizontal: 'left', vertical: 'middle' };
-          dataRow.getCell(7).alignment = { horizontal: 'center', vertical: 'middle' };
-          dataRow.getCell(8).alignment = { horizontal: 'center', vertical: 'middle' };
-          dataRow.getCell(9).alignment = { horizontal: 'center', vertical: 'middle' };
-          if (h.policy_type !== 'none') {
-            const color = h.policy_type === 'poor' ? 'FFEF4444'
-              : h.policy_type === 'near_poor' ? 'FFF97316'
-              : h.policy_type === 'policy_family' ? 'FF3B82F6'
-              : 'FF8B5CF6';
-            dataRow.getCell(9).font = { color: { argb: color }, bold: true, name: 'Times New Roman', size: 11 };
           }
         }
 
@@ -2429,12 +2437,12 @@ const Households = () => {
       // Column widths
       if (showTdpCol) {
         ws.columns = [
-          { width: 6 }, { width: 18 }, { width: 14 }, { width: 24 }, { width: 16 }, { width: 14 }, { width: 30 },
+          { width: 6 }, { width: 18 }, { width: 14 }, { width: 24 }, { width: 14 }, { width: 16 }, { width: 14 }, { width: 30 },
           { width: 12 }, { width: 16 }, { width: 22 }, { width: 20 }
         ];
       } else {
         ws.columns = [
-          { width: 6 }, { width: 14 }, { width: 24 }, { width: 16 }, { width: 14 }, { width: 32 },
+          { width: 6 }, { width: 14 }, { width: 24 }, { width: 14 }, { width: 16 }, { width: 14 }, { width: 32 },
           { width: 12 }, { width: 16 }, { width: 22 }, { width: 20 }
         ];
       }
