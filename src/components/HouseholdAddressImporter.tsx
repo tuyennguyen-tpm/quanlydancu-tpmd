@@ -184,6 +184,10 @@ export const HouseholdAddressImporter: React.FC<HouseholdAddressImporterProps> =
   const [fileName, setFileName] = useState('');
   const [householdsCache, setHouseholdsCache] = useState<Household[]>([]);
   const [lastBackup, setLastBackup] = useState<AddressImportBackup | null>(null);
+  const [isBulkSuffixOpen, setIsBulkSuffixOpen] = useState(false);
+  const [isLoadingBulkSuffix, setIsLoadingBulkSuffix] = useState(false);
+  const [bulkSuffixValue, setBulkSuffixValue] = useState(DEFAULT_ADMIN_ADDRESS);
+  const [bulkSuffixHouseholds, setBulkSuffixHouseholds] = useState<Household[]>([]);
 
   useEffect(() => {
     setLastBackup(loadLastBackup());
@@ -635,6 +639,102 @@ export const HouseholdAddressImporter: React.FC<HouseholdAddressImporterProps> =
     }
   };
 
+  const handleOpenBulkSuffix = async () => {
+    try {
+      setIsLoadingBulkSuffix(true);
+      const households = await db.getHouseholds(true);
+      const active = households.filter((h) => h.status !== 'moved_out');
+      setBulkSuffixHouseholds(active);
+      setBulkSuffixValue(DEFAULT_ADMIN_ADDRESS);
+      setIsBulkSuffixOpen(true);
+    } catch (err: any) {
+      console.error('[HouseholdAddressImporter] Bulk suffix load error:', err);
+      showToast(err?.message || 'Lỗi khi tải danh sách hộ gia đình.', 'danger');
+    } finally {
+      setIsLoadingBulkSuffix(false);
+    }
+  };
+
+  const bulkSuffixPreview = useMemo(() => {
+    const suffixClean = (bulkSuffixValue || '').trim();
+    const candidates: Array<{ household: Household; oldAddress: string; newAddress: string }> = [];
+    let skippedEmpty = 0;
+    let skippedAlready = 0;
+
+    for (const h of bulkSuffixHouseholds) {
+      const oldAddr = (h.address || '').trim();
+      if (!oldAddr) {
+        skippedEmpty += 1;
+        continue;
+      }
+      if (!suffixClean) {
+        skippedAlready += 1;
+        continue;
+      }
+      const nextAddr = combineFullAddress(oldAddr, suffixClean);
+      if (nextAddr === oldAddr) {
+        skippedAlready += 1;
+        continue;
+      }
+      candidates.push({ household: h, oldAddress: oldAddr, newAddress: nextAddr });
+    }
+    return { candidates, skippedEmpty, skippedAlready };
+  }, [bulkSuffixHouseholds, bulkSuffixValue]);
+
+  const handleApplyBulkSuffix = async () => {
+    if (bulkSuffixPreview.candidates.length === 0) {
+      showToast('Không có hộ nào cần nối thêm địa chỉ hành chính.', 'info');
+      return;
+    }
+
+    try {
+      setIsSaving(true);
+      const backupRecords: AddressBackupRecord[] = [];
+      const updatedList: Household[] = [];
+
+      bulkSuffixPreview.candidates.forEach(({ household, oldAddress, newAddress }) => {
+        backupRecords.push({
+          id: household.id,
+          household_number: household.household_number,
+          oldAddress,
+          newAddress,
+        });
+        updatedList.push({
+          ...household,
+          address: newAddress,
+        });
+      });
+
+      const backupSnapshot: AddressImportBackup = {
+        timestamp: new Date().toISOString(),
+        fileName: `Nối đuôi hành chính (${bulkSuffixValue.trim()})`,
+        records: backupRecords,
+      };
+      try {
+        localStorage.setItem(BACKUP_STORAGE_KEY, JSON.stringify(backupSnapshot));
+        setLastBackup(backupSnapshot);
+      } catch (storageErr) {
+        console.warn('[HouseholdAddressImporter] Could not persist undo backup:', storageErr);
+      }
+
+      await db.saveHouseholdsBulk(updatedList);
+      await appCache.invalidate('households');
+      window.dispatchEvent(new CustomEvent('db-changed', { detail: { table: 'households' } }));
+
+      showToast(
+        `✅ Đã nối địa chỉ hành chính thành công cho ${updatedList.length} hộ! (Có thể bấm Hoàn tác nếu cần)`,
+        'success'
+      );
+      setIsBulkSuffixOpen(false);
+      onDone?.();
+    } catch (err: any) {
+      console.error('[HouseholdAddressImporter] Bulk suffix save error:', err);
+      showToast(err?.message || 'Lỗi khi nối địa chỉ hành chính hàng loạt.', 'danger');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
   const handleUndoLastImport = async () => {
     const backup = loadLastBackup();
     if (!backup || backup.records.length === 0) {
@@ -804,6 +904,25 @@ export const HouseholdAddressImporter: React.FC<HouseholdAddressImporterProps> =
                 {isUndoing ? '⏳ Đang khôi phục...' : `↩️ Hoàn tác (${lastBackup.records.length} hộ)`}
               </button>
             )}
+            <button
+              type="button"
+              disabled={isLoadingBulkSuffix || isSaving}
+              onClick={handleOpenBulkSuffix}
+              style={{
+                padding: '8px 12px',
+                borderRadius: '8px',
+                border: '1.5px solid #0284c7',
+                background: '#f0f9ff',
+                color: '#0369a1',
+                fontWeight: 700,
+                fontSize: '0.78rem',
+                cursor: isLoadingBulkSuffix ? 'wait' : 'pointer',
+                whiteSpace: 'nowrap',
+              }}
+              title="Nối thêm đuôi TDP Quảng Giao, phường Nam Sầm Sơn, tỉnh Thanh Hóa cho tất cả hộ đã có số nhà"
+            >
+              {isLoadingBulkSuffix ? '⏳ Đang kiểm tra...' : '🏛️ Nối đuôi hành chính hàng loạt'}
+            </button>
             <button
               type="button"
               disabled={isParsing}
@@ -1193,6 +1312,162 @@ export const HouseholdAddressImporter: React.FC<HouseholdAddressImporterProps> =
                   }}
                 >
                   {isSaving ? '⏳ Đang cập nhật...' : `✅ Xác nhận cập nhật ${effectiveItemsToApply.length} hộ`}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal nối địa chỉ hành chính hàng loạt cho tất cả hộ đã có số nhà */}
+      {isBulkSuffixOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.58)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 2000,
+            padding: '12px',
+          }}
+          onClick={() => !isSaving && setIsBulkSuffixOpen(false)}
+        >
+          <div
+            style={{
+              background: '#ffffff',
+              borderRadius: '16px',
+              width: '100%',
+              maxWidth: '760px',
+              maxHeight: '88vh',
+              display: 'flex',
+              flexDirection: 'column',
+              overflow: 'hidden',
+              boxShadow: '0 25px 50px -12px rgba(0,0,0,0.28)',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ padding: '14px 18px', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1.02rem', fontWeight: 800, color: '#0f172a' }}>
+                  🏛️ Nối địa chỉ hành chính hàng loạt cho các hộ đã có số nhà
+                </h3>
+                <div style={{ fontSize: '0.78rem', color: '#475569', marginTop: '2px' }}>
+                  Tự bỏ qua hộ đang trống địa chỉ ({bulkSuffixPreview.skippedEmpty} hộ) và hộ đã có sẵn đuôi hành chính ({bulkSuffixPreview.skippedAlready} hộ).
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={isSaving}
+                onClick={() => setIsBulkSuffixOpen(false)}
+                style={{ background: 'none', border: 'none', fontSize: '1.2rem', cursor: 'pointer', color: '#64748b' }}
+              >
+                ✕
+              </button>
+            </div>
+
+            <div style={{ padding: '12px 18px', background: '#f0f9ff', borderBottom: '1px solid #bae6fd' }}>
+              <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, color: '#0369a1', marginBottom: '5px' }}>
+                Địa chỉ hành chính mặc định sẽ nối sau (có thể chỉnh sửa trước khi bấm):
+              </label>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                <input
+                  type="text"
+                  value={bulkSuffixValue}
+                  onChange={(e) => setBulkSuffixValue(e.target.value)}
+                  style={{
+                    flex: '1 1 280px',
+                    padding: '7px 10px',
+                    borderRadius: '8px',
+                    border: '1.5px solid #7dd3fc',
+                    fontSize: '0.84rem',
+                    background: '#fff',
+                  }}
+                />
+                {bulkSuffixValue !== DEFAULT_ADMIN_ADDRESS && (
+                  <button
+                    type="button"
+                    onClick={() => setBulkSuffixValue(DEFAULT_ADMIN_ADDRESS)}
+                    style={{
+                      padding: '6px 10px',
+                      borderRadius: '8px',
+                      border: '1px solid #0284c7',
+                      background: '#fff',
+                      color: '#0369a1',
+                      fontWeight: 700,
+                      fontSize: '0.78rem',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    ↺ Mặc định
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div style={{ flex: 1, overflowY: 'auto', padding: '10px 18px' }}>
+              {bulkSuffixPreview.candidates.length === 0 ? (
+                <div style={{ padding: '28px', textAlign: 'center', color: '#15803d', fontWeight: 600, fontSize: '0.88rem' }}>
+                  ✅ Tất cả các hộ có địa chỉ đều đã có đuôi hành chính đầy đủ!
+                </div>
+              ) : (
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
+                  <thead>
+                    <tr style={{ background: '#f1f5f9', textAlign: 'left' }}>
+                      <th style={{ padding: '8px 10px' }}>Số HK</th>
+                      <th style={{ padding: '8px 10px' }}>Địa chỉ hiện tại</th>
+                      <th style={{ padding: '8px 10px' }}>Địa chỉ sau khi nối</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {bulkSuffixPreview.candidates.slice(0, 150).map(({ household, oldAddress, newAddress }) => (
+                      <tr key={household.id} style={{ borderBottom: '1px solid #e2e8f0' }}>
+                        <td style={{ padding: '7px 10px', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                          {household.household_number}
+                        </td>
+                        <td style={{ padding: '7px 10px', color: '#475569' }}>{oldAddress}</td>
+                        <td style={{ padding: '7px 10px', fontWeight: 600, color: '#0369a1' }}>{newAddress}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+              {bulkSuffixPreview.candidates.length > 150 && (
+                <div style={{ textAlign: 'center', fontSize: '0.76rem', color: '#64748b', padding: '8px' }}>
+                  ... và còn {bulkSuffixPreview.candidates.length - 150} hộ khác sẽ được nối tương tự.
+                </div>
+              )}
+            </div>
+
+            <div style={{ padding: '12px 18px', borderTop: '1px solid #e2e8f0', background: '#f8fafc', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+              <div style={{ fontSize: '0.81rem', color: '#334155' }}>
+                Sẽ nối đuôi hành chính cho <strong style={{ color: '#15803d', fontSize: '0.95rem' }}>{bulkSuffixPreview.candidates.length}</strong> hộ (tự lưu bản dự phòng Hoàn tác).
+              </div>
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <button
+                  type="button"
+                  disabled={isSaving}
+                  onClick={() => setIsBulkSuffixOpen(false)}
+                  style={{ padding: '8px 14px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', fontWeight: 600, cursor: 'pointer' }}
+                >
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  disabled={isSaving || bulkSuffixPreview.candidates.length === 0}
+                  onClick={handleApplyBulkSuffix}
+                  style={{
+                    padding: '8px 16px',
+                    borderRadius: '8px',
+                    border: 'none',
+                    background: isSaving || bulkSuffixPreview.candidates.length === 0 ? '#94a3b8' : '#16a34a',
+                    color: '#fff',
+                    fontWeight: 700,
+                    cursor: isSaving || bulkSuffixPreview.candidates.length === 0 ? 'not-allowed' : 'pointer',
+                  }}
+                >
+                  {isSaving ? '⏳ Đang cập nhật...' : `✅ Xác nhận nối ${bulkSuffixPreview.candidates.length} hộ`}
                 </button>
               </div>
             </div>
