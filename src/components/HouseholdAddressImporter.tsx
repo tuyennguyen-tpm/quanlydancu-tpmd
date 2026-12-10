@@ -4,6 +4,7 @@ import { db } from '../services/db';
 import { appCache } from '../services/cache';
 import type { Household, Resident } from '../types';
 import { showToast } from '../utils/toast';
+import { DEFAULT_ADMIN_ADDRESS, combineFullAddress } from '../utils/addressUtils';
 
 interface ParsedExcelRow {
   rowKey: string;
@@ -178,6 +179,7 @@ export const HouseholdAddressImporter: React.FC<HouseholdAddressImporterProps> =
   const [skippedNoiseCount, setSkippedNoiseCount] = useState(0);
   const [previewTab, setPreviewTab] = useState<'matched' | 'ambiguous' | 'unmatched'>('matched');
   const [onlyFillEmpty, setOnlyFillEmpty] = useState(true);
+  const [adminSuffix, setAdminSuffix] = useState(DEFAULT_ADMIN_ADDRESS);
   const [searchQuery, setSearchQuery] = useState('');
   const [fileName, setFileName] = useState('');
   const [householdsCache, setHouseholdsCache] = useState<Household[]>([]);
@@ -203,6 +205,7 @@ export const HouseholdAddressImporter: React.FC<HouseholdAddressImporterProps> =
       setFileName(file.name);
       setSearchQuery('');
       setOnlyFillEmpty(true);
+      setAdminSuffix(DEFAULT_ADMIN_ADDRESS);
 
       const [households, residents] = await Promise.all([
         db.getHouseholds(true),
@@ -550,7 +553,7 @@ export const HouseholdAddressImporter: React.FC<HouseholdAddressImporterProps> =
           id: orig.id,
           household_number: orig.household_number,
           oldAddress: orig.address || '',
-          newAddress: item.formattedAddress,
+          newAddress: combineFullAddress(item.formattedAddress, adminSuffix),
         };
       })
       .filter(Boolean) as AddressBackupRecord[];
@@ -586,17 +589,18 @@ export const HouseholdAddressImporter: React.FC<HouseholdAddressImporterProps> =
         const orig = hhMap.get(item.selectedHouseholdId);
         if (!orig) return;
 
+        const fullAddr = combineFullAddress(item.formattedAddress, adminSuffix);
         backupRecords.push({
           id: orig.id,
           household_number: orig.household_number,
           oldAddress: orig.address || '',
-          newAddress: item.formattedAddress,
+          newAddress: fullAddr,
         });
 
         // SAFETY LAYER 2: ONLY touch `address`. Never modify any other field!
         updatedList.push({
           ...orig,
-          address: item.formattedAddress,
+          address: fullAddr,
         });
       });
 
@@ -875,36 +879,77 @@ export const HouseholdAddressImporter: React.FC<HouseholdAddressImporterProps> =
             </div>
 
             {/* Safety control bar */}
-            <div style={{ padding: '10px 18px', background: '#f0fdf4', borderBottom: '1px solid #bbf7d0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem', fontWeight: 700, color: '#166534', cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={onlyFillEmpty}
-                  onChange={(e) => setOnlyFillEmpty(e.target.checked)}
-                  style={{ width: '16px', height: '16px', accentColor: '#16a34a' }}
-                />
-                <span>
-                  Chỉ điền vào hộ đang trống địa chỉ (an toàn, không ghi đè địa chỉ cũ)
-                  {skippedHasAddressCount > 0 && (
-                    <span style={{ fontWeight: 600, color: '#0369a1' }}> — đang giữ nguyên {skippedHasAddressCount} hộ đã có ĐC</span>
-                  )}
-                </span>
-              </label>
+            <div style={{ padding: '10px 18px', background: '#f0fdf4', borderBottom: '1px solid #bbf7d0', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem', fontWeight: 700, color: '#166534', cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={onlyFillEmpty}
+                    onChange={(e) => setOnlyFillEmpty(e.target.checked)}
+                    style={{ width: '16px', height: '16px', accentColor: '#16a34a' }}
+                  />
+                  <span>
+                    Chỉ điền vào hộ đang trống địa chỉ (an toàn, không ghi đè địa chỉ cũ)
+                    {skippedHasAddressCount > 0 && (
+                      <span style={{ fontWeight: 600, color: '#0369a1' }}> — đang giữ nguyên {skippedHasAddressCount} hộ đã có ĐC</span>
+                    )}
+                  </span>
+                </label>
 
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="🔍 Tìm tên, số nhà, Tổ..."
-                style={{
-                  padding: '5px 10px',
-                  borderRadius: '8px',
-                  border: '1px solid #cbd5e1',
-                  fontSize: '0.8rem',
-                  minWidth: '180px',
-                  background: '#fff',
-                }}
-              />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="🔍 Tìm tên, số nhà, Tổ..."
+                  style={{
+                    padding: '5px 10px',
+                    borderRadius: '8px',
+                    border: '1px solid #cbd5e1',
+                    fontSize: '0.8rem',
+                    minWidth: '180px',
+                    background: '#fff',
+                  }}
+                />
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#0f172a', whiteSpace: 'nowrap' }}>
+                  🏛️ Địa chỉ hành chính nối sau:
+                </span>
+                <input
+                  type="text"
+                  value={adminSuffix}
+                  onChange={(e) => setAdminSuffix(e.target.value)}
+                  placeholder="Để trống nếu không muốn nối thêm đuôi hành chính"
+                  style={{
+                    flex: '1 1 280px',
+                    padding: '5px 10px',
+                    borderRadius: '7px',
+                    border: '1px solid #86efac',
+                    fontSize: '0.79rem',
+                    background: '#fff',
+                    color: '#0f172a',
+                  }}
+                />
+                {adminSuffix !== DEFAULT_ADMIN_ADDRESS && (
+                  <button
+                    type="button"
+                    onClick={() => setAdminSuffix(DEFAULT_ADMIN_ADDRESS)}
+                    style={{
+                      border: '1px solid #bae6fd',
+                      background: '#f0f9ff',
+                      color: '#0369a1',
+                      borderRadius: '6px',
+                      padding: '4px 8px',
+                      fontSize: '0.74rem',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    ↺ Mặc định
+                  </button>
+                )}
+              </div>
             </div>
 
             {/* Summary Tabs */}
@@ -1025,7 +1070,9 @@ export const HouseholdAddressImporter: React.FC<HouseholdAddressImporterProps> =
                             )}
                           </td>
                           <td style={{ padding: '8px 10px' }}>
-                            <div style={{ fontWeight: 600, color: '#0369a1' }}>{item.formattedAddress}</div>
+                            <div style={{ fontWeight: 600, color: '#0369a1' }}>
+                              {combineFullAddress(item.formattedAddress, adminSuffix)}
+                            </div>
                             {existingAddr && (
                               <div style={{ fontSize: '0.72rem', color: blockedByExisting ? '#b45309' : '#64748b', marginTop: '2px' }}>
                                 {blockedByExisting ? '🔒 Đang giữ ĐC cũ: ' : 'ĐC cũ: '}

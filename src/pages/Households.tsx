@@ -28,6 +28,7 @@ import { GIFT_OCCASION_PRESETS, getGiftCountInYear, getGiftHistory, getGiftsByYe
 import ExcelJS from 'exceljs';
 import { VoiceInputButton } from '../components/VoiceInputButton';
 import { HouseholdAddressImporter } from '../components/HouseholdAddressImporter';
+import { DEFAULT_ADMIN_ADDRESS, combineFullAddress, splitFullAddress } from '../utils/addressUtils';
 import { parseCoordinatesFromText } from '../utils/geoUtils';
 
 
@@ -373,6 +374,7 @@ const Households = () => {
   // Form fields
   const [householdNumber, setHouseholdNumber] = useState('');
   const [address, setAddress] = useState('');
+  const [adminAddress, setAdminAddress] = useState(DEFAULT_ADMIN_ADDRESS);
   const [policyType, setPolicyType] = useState<'none' | 'poor' | 'near_poor' | 'policy_family' | 'martyr_family' | 'meritorious_family'>('none');
   const [incomeLevel, setIncomeLevel] = useState<IncomeLevel | ''>('');
   const [estimatedIncome, setEstimatedIncome] = useState('');
@@ -615,6 +617,7 @@ const Households = () => {
     setEditingHousehold(null);
     setHouseholdNumber(`HK-${Math.floor(10000 + Math.random() * 90000)}`);
     setAddress('');
+    setAdminAddress(DEFAULT_ADMIN_ADDRESS);
     setPolicyType('none');
     setIncomeLevel('');
     setEstimatedIncome('');
@@ -648,7 +651,9 @@ const Households = () => {
   const handleOpenEdit = (h: Household) => {
     setEditingHousehold(h);
     setHouseholdNumber(h.household_number);
-    setAddress(h.address);
+    const splitAddr = splitFullAddress(h.address || '');
+    setAddress(splitAddr.streetPart);
+    setAdminAddress(splitAddr.adminPart);
     setPolicyType(h.policy_type);
     setIncomeLevel(getEffectiveIncomeLevel(h));
     setEstimatedIncome(h.estimated_income ? String(h.estimated_income) : '');
@@ -731,7 +736,8 @@ const Households = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!address.trim()) {
+    const fullCombinedAddress = combineFullAddress(address, adminAddress);
+    if (!fullCombinedAddress) {
       showToast('Vui lòng nhập địa chỉ!', 'warning');
       return;
     }
@@ -769,7 +775,7 @@ const Households = () => {
       const payload: Household = {
         id: hhId,
         household_number: householdNumber,
-        address,
+        address: fullCombinedAddress,
         head_of_household_id: finalHeadId || null,
         group_id: db.getGroupId(),
         latitude: !isNaN(parsedLat) ? parsedLat : undefined,
@@ -955,7 +961,7 @@ const Households = () => {
           cccd_issue_date: dbNewHeadCccdIssueDate,
           phone: newHeadPhone.trim(),
           occupation: newHeadOccupation.trim(),
-          permanent_address: address.trim(),
+          permanent_address: fullCombinedAddress,
           is_head: true,
           relationship_with_head: 'Chủ hộ',
           status: 'resident',
@@ -3112,9 +3118,52 @@ const Households = () => {
                   type="text" 
                   value={address} 
                   onChange={(e) => setAddress(e.target.value)} 
-                  placeholder="Ví dụ: Số 45, Nam Sầm Sơn" 
+                  placeholder="Ví dụ: Số 08, Ngõ 13, Đường số 21" 
                   required
                 />
+              </div>
+
+              <div className="form-group">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
+                  <label style={{ margin: 0 }}>Địa chỉ hành chính mặc định (nối sau địa chỉ nhà)</label>
+                  {adminAddress !== DEFAULT_ADMIN_ADDRESS && (
+                    <button
+                      type="button"
+                      onClick={() => setAdminAddress(DEFAULT_ADMIN_ADDRESS)}
+                      style={{
+                        border: 'none',
+                        background: 'transparent',
+                        color: '#0284c7',
+                        fontSize: '0.74rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        padding: 0,
+                      }}
+                    >
+                      ↺ Đặt lại mặc định
+                    </button>
+                  )}
+                </div>
+                <input
+                  type="text"
+                  value={adminAddress}
+                  onChange={(e) => setAdminAddress(e.target.value)}
+                  placeholder={DEFAULT_ADMIN_ADDRESS}
+                />
+                {combineFullAddress(address, adminAddress) && (
+                  <div style={{
+                    marginTop: '6px',
+                    padding: '6px 10px',
+                    borderRadius: '7px',
+                    background: '#f0f9ff',
+                    border: '1px solid #bae6fd',
+                    fontSize: '0.76rem',
+                    color: '#0369a1',
+                    lineHeight: 1.4,
+                  }}>
+                    <strong>Địa chỉ đầy đủ khi lưu:</strong> {combineFullAddress(address, adminAddress)}
+                  </div>
+                )}
               </div>
 
               {/* Tiện ích nhập nhanh tọa độ từ link Zalo/Google Maps hoặc GPS */}
