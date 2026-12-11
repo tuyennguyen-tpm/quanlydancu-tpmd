@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Mic, MicOff, X, MessageSquare, Volume2, PhoneOff, RefreshCw, Key } from 'lucide-react';
+import { Mic, MicOff, X, MessageSquare, Volume2, PhoneOff, RefreshCw, Key, Minimize2, Maximize2 } from 'lucide-react';
 import {
   getGeminiApiKey,
   getAssistantMemories,
@@ -82,6 +82,7 @@ export const VoiceChatOverlay: React.FC<VoiceChatOverlayProps> = ({
   const [micLevel, setMicLevel] = useState(0);
   const [errorHint, setErrorHint] = useState('');
   const [activeModel, setActiveModel] = useState('');
+  const [viewMode, setViewMode] = useState<'compact' | 'mini' | 'fullscreen'>('compact');
 
   const liveClientRef = useRef<GeminiLiveClient | null>(null);
   const isMutedRef = useRef(false);
@@ -425,6 +426,589 @@ CÔNG CỤ BẠN CÓ THỂ GỌI KHI CẦN:
       ? 'Mất kết nối Live — chạm quả cầu để thử lại'
       : 'Micro đang tạm tắt — chạm quả cầu để nói tiếp';
 
+  const isMobile = typeof window !== 'undefined' && window.innerWidth <= 768;
+
+  const dotColor =
+    voiceState === 'listening'
+      ? '#38bdf8'
+      : voiceState === 'speaking'
+      ? '#34d399'
+      : voiceState === 'connecting'
+      ? '#fbbf24'
+      : voiceState === 'error'
+      ? '#f87171'
+      : '#94a3b8';
+
+  const statusColor =
+    voiceState === 'listening'
+      ? '#7dd3fc'
+      : voiceState === 'speaking'
+      ? '#6ee7b7'
+      : voiceState === 'connecting'
+      ? '#fde68a'
+      : voiceState === 'error'
+      ? '#fca5a5'
+      : '#cbd5e1';
+
+  const shortStatus =
+    voiceState === 'connecting'
+      ? 'Đang kết nối...'
+      : voiceState === 'listening'
+      ? 'Đang nghe Live...'
+      : voiceState === 'speaking'
+      ? 'Đang trả lời...'
+      : voiceState === 'error'
+      ? 'Mất kết nối'
+      : 'Tạm tắt mic';
+
+  const keyframesStyle = (
+    <style>{`
+      @keyframes voiceOrbRipple {
+        0%, 100% { opacity: 0.65; }
+        50% { opacity: 0.2; }
+      }
+      @keyframes voiceOrbSpeak {
+        0%, 100% { transform: scale(1.03); }
+        50% { transform: scale(1.13); }
+      }
+      @keyframes voiceOrbThink {
+        0% { filter: hue-rotate(0deg); }
+        100% { filter: hue-rotate(45deg); }
+      }
+    `}</style>
+  );
+
+  // 1. CHẾ ĐỘ THU GỌN SIÊU NHỎ (THANH PILL GÓC DƯỚI PHẢI)
+  if (viewMode === 'mini') {
+    return (
+      <div
+        style={{
+          position: 'fixed',
+          bottom: isMobile ? '76px' : '16px',
+          right: isMobile ? '10px' : '18px',
+          zIndex: 100005,
+          background: 'rgba(15, 23, 42, 0.94)',
+          backdropFilter: 'blur(12px)',
+          border: '1px solid rgba(56, 189, 248, 0.35)',
+          borderRadius: '999px',
+          padding: '6px 10px',
+          boxShadow: '0 10px 28px rgba(0, 0, 0, 0.38)',
+          color: '#f8fafc',
+          display: 'flex',
+          alignItems: 'center',
+          gap: '8px',
+          fontFamily: 'inherit',
+        }}
+      >
+        <div
+          onClick={handleOrbTap}
+          style={{
+            width: '28px',
+            height: '28px',
+            borderRadius: '50%',
+            background: orbGradient,
+            boxShadow: `0 0 ${10 + micLevel * 18}px ${dotColor}`,
+            transform: `scale(${orbScale})`,
+            transition: 'transform 90ms ease-out',
+            cursor: 'pointer',
+            flexShrink: 0,
+          }}
+          title="Chạm để ngắt lời hoặc tắt/bật micro"
+        />
+        <div
+          onClick={() => setViewMode('compact')}
+          style={{ cursor: 'pointer', display: 'flex', flexDirection: 'column', minWidth: '88px' }}
+          title="Bấm để mở rộng khung Live"
+        >
+          <span style={{ fontSize: '0.72rem', fontWeight: 800, color: statusColor, lineHeight: 1.2 }}>
+            {shortStatus}
+          </span>
+          <span style={{ fontSize: '0.64rem', color: '#94a3b8', maxWidth: '130px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {liveUserText || currentSubtitle}
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={handleToggleMute}
+          style={{
+            width: '30px',
+            height: '30px',
+            borderRadius: '50%',
+            border: 'none',
+            background: isMuted ? '#f59e0b' : 'rgba(255,255,255,0.12)',
+            color: '#fff',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            cursor: 'pointer',
+          }}
+          title={isMuted ? 'Bật lại Micro' : 'Tạm tắt Micro'}
+        >
+          {isMuted ? <MicOff size={14} /> : <Mic size={14} />}
+        </button>
+        <button
+          type="button"
+          onClick={() => setViewMode('compact')}
+          style={{
+            width: '28px',
+            height: '28px',
+            borderRadius: '50%',
+            border: 'none',
+            background: 'rgba(255,255,255,0.1)',
+            color: '#cbd5e1',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            cursor: 'pointer',
+          }}
+          title="Mở rộng khung Live"
+        >
+          <Maximize2 size={13} />
+        </button>
+        <button
+          type="button"
+          onClick={onClose}
+          style={{
+            width: '30px',
+            height: '30px',
+            borderRadius: '50%',
+            border: 'none',
+            background: '#ef4444',
+            color: '#fff',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            cursor: 'pointer',
+          }}
+          title="Kết thúc cuộc gọi Live"
+        >
+          <PhoneOff size={14} />
+        </button>
+        {keyframesStyle}
+      </div>
+    );
+  }
+
+  // 2. CHẾ ĐỘ NỔI NHỎ GỌN MẶC ĐỊNH (GÓC DƯỚI PHẢI — KHÔNG CHE GIAO DIỆN ỨNG DỤNG)
+  if (viewMode === 'compact') {
+    return (
+      <div
+        style={{
+          position: 'fixed',
+          bottom: isMobile ? '74px' : '16px',
+          right: isMobile ? '10px' : '18px',
+          width: isMobile ? 'calc(100vw - 20px)' : '320px',
+          maxWidth: '340px',
+          zIndex: 100005,
+          background: 'rgba(15, 23, 42, 0.94)',
+          backdropFilter: 'blur(14px)',
+          border: '1px solid rgba(56, 189, 248, 0.3)',
+          borderRadius: '20px',
+          boxShadow: '0 16px 40px rgba(2, 6, 23, 0.55)',
+          color: '#f8fafc',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '10px',
+          padding: '12px 14px',
+          fontFamily: 'inherit',
+        }}
+      >
+        {/* Compact Header */}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '7px', minWidth: 0 }}>
+            <span
+              style={{
+                width: '8px',
+                height: '8px',
+                borderRadius: '50%',
+                background: dotColor,
+                boxShadow: `0 0 8px ${dotColor}`,
+                flexShrink: 0,
+              }}
+            />
+            <span style={{ fontWeight: 800, fontSize: '0.82rem', whiteSpace: 'nowrap' }}>
+              Gemini Live 2 chiều
+            </span>
+            {(voiceState === 'listening' || voiceState === 'speaking') && (
+              <span
+                style={{
+                  fontSize: '0.6rem',
+                  fontWeight: 800,
+                  padding: '1px 6px',
+                  borderRadius: '999px',
+                  background: 'rgba(16, 185, 129, 0.2)',
+                  color: '#34d399',
+                  border: '1px solid rgba(52, 211, 153, 0.4)',
+                }}
+              >
+                LIVE
+              </span>
+            )}
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+            <button
+              type="button"
+              onClick={() => setViewMode('mini')}
+              style={{
+                width: '26px',
+                height: '26px',
+                borderRadius: '50%',
+                border: 'none',
+                background: 'rgba(255,255,255,0.09)',
+                color: '#cbd5e1',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+              }}
+              title="Thu nhỏ thành thanh gọn"
+            >
+              <Minimize2 size={13} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('fullscreen')}
+              style={{
+                width: '26px',
+                height: '26px',
+                borderRadius: '50%',
+                border: 'none',
+                background: 'rgba(255,255,255,0.09)',
+                color: '#cbd5e1',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+              }}
+              title="Phóng to toàn màn hình"
+            >
+              <Maximize2 size={13} />
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              style={{
+                width: '26px',
+                height: '26px',
+                borderRadius: '50%',
+                border: 'none',
+                background: 'rgba(255,255,255,0.09)',
+                color: '#cbd5e1',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+              }}
+              title="Đóng cuộc gọi Live"
+            >
+              <X size={14} />
+            </button>
+          </div>
+        </div>
+
+        {/* Orb + Live Subtitle Row */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <div
+            onClick={handleOrbTap}
+            style={{
+              position: 'relative',
+              width: '62px',
+              height: '62px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              cursor: 'pointer',
+              userSelect: 'none',
+              flexShrink: 0,
+            }}
+            title={
+              voiceState === 'speaking'
+                ? 'Chạm để ngắt lời trợ lý'
+                : voiceState === 'error'
+                ? 'Chạm để kết nối lại'
+                : 'Chạm để tắt/bật micro'
+            }
+          >
+            {(voiceState === 'listening' || voiceState === 'speaking') && (
+              <div
+                style={{
+                  position: 'absolute',
+                  inset: '-4px',
+                  borderRadius: '50%',
+                  border:
+                    voiceState === 'listening'
+                      ? '2px solid rgba(56, 189, 248, 0.4)'
+                      : '2px solid rgba(52, 211, 153, 0.45)',
+                  transform: `scale(${1 + micLevel * 0.3})`,
+                  transition: 'transform 80ms ease-out',
+                  animation: 'voiceOrbRipple 2s infinite ease-in-out',
+                }}
+              />
+            )}
+            <div
+              style={{
+                width: '54px',
+                height: '54px',
+                borderRadius: '50%',
+                background: orbGradient,
+                boxShadow: `0 0 ${18 + micLevel * 24}px ${dotColor}`,
+                transform: `scale(${orbScale})`,
+                transition: 'transform 90ms ease-out, background 300ms ease',
+                animation:
+                  voiceState === 'speaking'
+                    ? 'voiceOrbSpeak 1.25s infinite ease-in-out'
+                    : voiceState === 'connecting'
+                    ? 'voiceOrbThink 2s infinite linear'
+                    : undefined,
+                position: 'relative',
+                overflow: 'hidden',
+              }}
+            >
+              <div
+                style={{
+                  position: 'absolute',
+                  top: '14%',
+                  left: '18%',
+                  width: '44%',
+                  height: '30%',
+                  borderRadius: '50%',
+                  background: 'rgba(255,255,255,0.3)',
+                  filter: 'blur(4px)',
+                }}
+              />
+            </div>
+          </div>
+
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: '0.73rem', fontWeight: 700, color: statusColor, marginBottom: '3px' }}>
+              {shortStatus}
+            </div>
+            {errorHint ? (
+              <div style={{ color: '#fca5a5', fontSize: '0.75rem', lineHeight: 1.4 }}>
+                {errorHint}
+              </div>
+            ) : liveUserText ? (
+              <div
+                style={{
+                  fontSize: '0.82rem',
+                  fontWeight: 600,
+                  color: '#ffffff',
+                  lineHeight: 1.4,
+                  maxHeight: '58px',
+                  overflowY: 'auto',
+                }}
+              >
+                “{liveUserText}”
+              </div>
+            ) : (
+              <div
+                style={{
+                  fontSize: '0.79rem',
+                  color: '#e2e8f0',
+                  lineHeight: 1.4,
+                  maxHeight: '58px',
+                  overflowY: 'auto',
+                }}
+              >
+                {currentSubtitle}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Error quick actions */}
+        {errorHint && (
+          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              onClick={() => startLiveSession(voiceType)}
+              style={{
+                background: 'rgba(56, 189, 248, 0.2)',
+                border: '1px solid rgba(56, 189, 248, 0.45)',
+                color: '#e0f2fe',
+                borderRadius: '999px',
+                padding: '4px 10px',
+                fontSize: '0.72rem',
+                fontWeight: 700,
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
+              }}
+            >
+              <RefreshCw size={12} /> Kết nối lại
+            </button>
+            {onOpenApiKeyModal && (
+              <button
+                type="button"
+                onClick={onOpenApiKeyModal}
+                style={{
+                  background: 'rgba(250, 204, 21, 0.18)',
+                  border: '1px solid rgba(250, 204, 21, 0.45)',
+                  color: '#fef08a',
+                  borderRadius: '999px',
+                  padding: '4px 10px',
+                  fontSize: '0.72rem',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                }}
+              >
+                <Key size={12} /> API Key
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Optional compact transcript */}
+        {showTranscript && turns.length > 0 && (
+          <div
+            style={{
+              maxHeight: '140px',
+              overflowY: 'auto',
+              background: 'rgba(2, 6, 23, 0.65)',
+              border: '1px solid rgba(255,255,255,0.1)',
+              borderRadius: '12px',
+              padding: '8px 10px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '6px',
+              fontSize: '0.74rem',
+            }}
+          >
+            {turns.map((t, idx) => (
+              <div
+                key={idx}
+                style={{
+                  alignSelf: t.role === 'user' ? 'flex-end' : 'flex-start',
+                  background:
+                    t.role === 'user' ? 'rgba(2, 132, 199, 0.35)' : 'rgba(255, 255, 255, 0.08)',
+                  color: '#f1f5f9',
+                  padding: '5px 8px',
+                  borderRadius: '9px',
+                  maxWidth: '90%',
+                  lineHeight: 1.4,
+                }}
+              >
+                <strong style={{ color: t.role === 'user' ? '#7dd3fc' : '#6ee7b7' }}>
+                  {t.role === 'user' ? 'Bạn: ' : 'AI: '}
+                </strong>
+                {t.text}
+              </div>
+            ))}
+            <div ref={transcriptEndRef} />
+          </div>
+        )}
+
+        {/* Compact Bottom Controls */}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '6px',
+            paddingTop: '4px',
+            borderTop: '1px solid rgba(255,255,255,0.08)',
+          }}
+        >
+          <button
+            type="button"
+            onClick={handleToggleMute}
+            style={{
+              width: '36px',
+              height: '36px',
+              borderRadius: '50%',
+              border: 'none',
+              background: isMuted ? '#f59e0b' : 'rgba(255,255,255,0.12)',
+              color: '#fff',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              cursor: 'pointer',
+              flexShrink: 0,
+            }}
+            title={isMuted ? 'Bật lại Micro' : 'Tạm tắt Micro'}
+          >
+            {isMuted ? <MicOff size={16} /> : <Mic size={16} />}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleCycleVoice}
+            style={{
+              height: '36px',
+              padding: '0 10px',
+              borderRadius: '999px',
+              border: '1px solid rgba(255,255,255,0.15)',
+              background: 'rgba(255,255,255,0.08)',
+              color: '#f8fafc',
+              fontWeight: 700,
+              fontSize: '0.73rem',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '5px',
+              cursor: 'pointer',
+              whiteSpace: 'nowrap',
+            }}
+            title="Đổi giọng nói tự nhiên Gemini Live"
+          >
+            <Volume2 size={14} />
+            <span>{getVoiceLabel(voiceType)}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowTranscript((v) => !v)}
+            style={{
+              width: '36px',
+              height: '36px',
+              borderRadius: '50%',
+              border: showTranscript ? '1.5px solid #38bdf8' : 'none',
+              background: showTranscript ? 'rgba(56, 189, 248, 0.25)' : 'rgba(255,255,255,0.12)',
+              color: '#fff',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              cursor: 'pointer',
+              flexShrink: 0,
+            }}
+            title="Hiện / Ẩn lịch sử đoạn hội thoại"
+          >
+            <MessageSquare size={15} />
+          </button>
+
+          <button
+            type="button"
+            onClick={onClose}
+            style={{
+              width: '38px',
+              height: '38px',
+              borderRadius: '50%',
+              border: 'none',
+              background: '#ef4444',
+              color: '#fff',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              cursor: 'pointer',
+              boxShadow: '0 4px 14px rgba(239, 68, 68, 0.45)',
+              flexShrink: 0,
+            }}
+            title="Kết thúc cuộc gọi Live"
+          >
+            <PhoneOff size={16} />
+          </button>
+        </div>
+
+        {keyframesStyle}
+      </div>
+    );
+  }
+
+  // 3. CHẾ ĐỘ TOÀN MÀN HÌNH (KHI NGƯỜI DÙNG BẤM PHÓNG TO)
   return (
     <div
       style={{
@@ -457,16 +1041,7 @@ CÔNG CỤ BẠN CÓ THỂ GỌI KHI CẦN:
               width: '10px',
               height: '10px',
               borderRadius: '50%',
-              background:
-                voiceState === 'listening'
-                  ? '#38bdf8'
-                  : voiceState === 'speaking'
-                  ? '#34d399'
-                  : voiceState === 'connecting'
-                  ? '#fbbf24'
-                  : voiceState === 'error'
-                  ? '#f87171'
-                  : '#94a3b8',
+              background: dotColor,
               boxShadow: '0 0 10px currentColor',
             }}
           />
@@ -495,25 +1070,46 @@ CÔNG CỤ BẠN CÓ THỂ GỌI KHI CẦN:
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={onClose}
-          style={{
-            width: '38px',
-            height: '38px',
-            borderRadius: '50%',
-            border: '1px solid rgba(255,255,255,0.16)',
-            background: 'rgba(255,255,255,0.08)',
-            color: '#e2e8f0',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            cursor: 'pointer',
-          }}
-          title="Đóng chế độ nói chuyện trực tiếp"
-        >
-          <X size={20} />
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <button
+            type="button"
+            onClick={() => setViewMode('compact')}
+            style={{
+              width: '38px',
+              height: '38px',
+              borderRadius: '50%',
+              border: '1px solid rgba(255,255,255,0.16)',
+              background: 'rgba(255,255,255,0.08)',
+              color: '#e2e8f0',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              cursor: 'pointer',
+            }}
+            title="Thu nhỏ về góc màn hình"
+          >
+            <Minimize2 size={18} />
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            style={{
+              width: '38px',
+              height: '38px',
+              borderRadius: '50%',
+              border: '1px solid rgba(255,255,255,0.16)',
+              background: 'rgba(255,255,255,0.08)',
+              color: '#e2e8f0',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              cursor: 'pointer',
+            }}
+            title="Đóng chế độ nói chuyện trực tiếp"
+          >
+            <X size={20} />
+          </button>
+        </div>
       </div>
 
       {/* Center Orb + Live Subtitles */}
@@ -531,7 +1127,6 @@ CÔNG CỤ BẠN CÓ THỂ GỌI KHI CẦN:
           overflow: 'hidden',
         }}
       >
-        {/* Interactive Audio Orb */}
         <div
           onClick={handleOrbTap}
           style={{
@@ -545,13 +1140,6 @@ CÔNG CỤ BẠN CÓ THỂ GỌI KHI CẦN:
             userSelect: 'none',
             flexShrink: 0,
           }}
-          title={
-            voiceState === 'speaking'
-              ? 'Chạm để ngắt lời trợ lý'
-              : voiceState === 'error'
-              ? 'Chạm để kết nối lại'
-              : 'Chạm để tắt/bật micro'
-          }
         >
           {(voiceState === 'listening' || voiceState === 'speaking') && (
             <>
@@ -586,7 +1174,6 @@ CÔNG CỤ BẠN CÓ THỂ GỌI KHI CẦN:
             </>
           )}
 
-          {/* Core Glowing Orb */}
           <div
             style={{
               width: '176px',
@@ -624,28 +1211,10 @@ CÔNG CỤ BẠN CÓ THỂ GỌI KHI CẦN:
           </div>
         </div>
 
-        {/* Status badge */}
-        <div
-          style={{
-            fontSize: '0.88rem',
-            fontWeight: 700,
-            color:
-              voiceState === 'listening'
-                ? '#7dd3fc'
-                : voiceState === 'speaking'
-                ? '#6ee7b7'
-                : voiceState === 'connecting'
-                ? '#fde68a'
-                : voiceState === 'error'
-                ? '#fca5a5'
-                : '#cbd5e1',
-            textAlign: 'center',
-          }}
-        >
+        <div style={{ fontSize: '0.88rem', fontWeight: 700, color: statusColor, textAlign: 'center' }}>
           {statusLabel}
         </div>
 
-        {/* Live speech subtitle or error actions */}
         <div
           style={{
             minHeight: '64px',
@@ -715,7 +1284,6 @@ CÔNG CỤ BẠN CÓ THỂ GỌI KHI CẦN:
           )}
         </div>
 
-        {/* Optional scrollable conversation history */}
         {showTranscript && turns.length > 0 && (
           <div
             style={{
@@ -770,7 +1338,6 @@ CÔNG CỤ BẠN CÓ THỂ GỌI KHI CẦN:
           paddingTop: '10px',
         }}
       >
-        {/* Mute / Unmute Mic */}
         <button
           type="button"
           onClick={handleToggleMute}
@@ -791,7 +1358,6 @@ CÔNG CỤ BẠN CÓ THỂ GỌI KHI CẦN:
           {isMuted ? <MicOff size={22} /> : <Mic size={22} />}
         </button>
 
-        {/* Switch Natural Voice */}
         <button
           type="button"
           onClick={handleCycleVoice}
@@ -810,13 +1376,12 @@ CÔNG CỤ BẠN CÓ THỂ GỌI KHI CẦN:
             cursor: 'pointer',
             whiteSpace: 'nowrap',
           }}
-          title="Đổi giọng nói tự nhiên Gemini Live (Nữ Aoede / Nam Puck / Trầm Charon)"
+          title="Đổi giọng nói tự nhiên Gemini Live"
         >
           <Volume2 size={18} />
           <span>{getVoiceLabel(voiceType)}</span>
         </button>
 
-        {/* Toggle Transcript */}
         <button
           type="button"
           onClick={() => setShowTranscript((v) => !v)}
@@ -837,7 +1402,6 @@ CÔNG CỤ BẠN CÓ THỂ GỌI KHI CẦN:
           <MessageSquare size={21} />
         </button>
 
-        {/* End Live Call */}
         <button
           type="button"
           onClick={onClose}
@@ -860,20 +1424,7 @@ CÔNG CỤ BẠN CÓ THỂ GỌI KHI CẦN:
         </button>
       </div>
 
-      <style>{`
-        @keyframes voiceOrbRipple {
-          0%, 100% { opacity: 0.65; }
-          50% { opacity: 0.2; }
-        }
-        @keyframes voiceOrbSpeak {
-          0%, 100% { transform: scale(1.03); }
-          50% { transform: scale(1.13); }
-        }
-        @keyframes voiceOrbThink {
-          0% { filter: hue-rotate(0deg); }
-          100% { filter: hue-rotate(45deg); }
-        }
-      `}</style>
+      {keyframesStyle}
     </div>
   );
 };
