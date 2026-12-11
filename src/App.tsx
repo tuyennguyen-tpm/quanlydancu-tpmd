@@ -8,6 +8,7 @@ import { APP_VERSION } from './config/version';
 import type { Session } from '@supabase/supabase-js';
 import Dashboard from './pages/Dashboard';
 import AIAssistant from './pages/AIAssistant';
+import { AdminDocEditorPage } from './pages/AdminDocEditor/AdminDocEditorPage';
 import CitizenMap from './pages/CitizenMap';
 import Finance from './pages/Finance';
 import Sponsors from './pages/Sponsors';
@@ -3064,6 +3065,8 @@ const App = () => {
         return <CitizenMap />;
       case 'ai-assistant':
         return <AIAssistant />;
+      case 'admin-doc-editor':
+        return <AdminDocEditorPage />;
       case 'regulations':
         return <Regulations />;
       case 'women-association':
@@ -3110,6 +3113,7 @@ const App = () => {
     { id: 'farmers-association', icon: Sprout, label: 'Hội Nông dân', group: 'Tổ chức - Đoàn thể' },
     { id: 'women-association', icon: Heart, label: 'Hội Phụ nữ', group: 'Tổ chức - Đoàn thể' },
     { id: 'youth-union', icon: Zap, label: 'Đoàn Thanh niên', group: 'Tổ chức - Đoàn thể' },
+    { id: 'admin-doc-editor', icon: FileText, label: 'Soạn thảo VB (kimtuyenAI)', group: 'Điều hành' },
     { id: 'documents', icon: FileText, label: 'Văn bản - Nghị quyết', group: 'Điều hành' },
     { id: 'ward-documents', icon: FileText, label: 'Công văn của Phường', group: 'Điều hành' },
     { id: 'invitation-templates', icon: Mail, label: 'Mẫu giấy mời', group: 'Điều hành' },
