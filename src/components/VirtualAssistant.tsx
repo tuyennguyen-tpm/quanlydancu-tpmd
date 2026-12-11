@@ -87,6 +87,29 @@ export const VirtualAssistant: React.FC<VirtualAssistantProps> = ({
   const [showVoiceMode, setShowVoiceMode] = useState<boolean>(false);
   const showVoiceModeRef = useRef<boolean>(false);
   showVoiceModeRef.current = showVoiceMode;
+
+  const openVoiceModeCleanly = useCallback(() => {
+    try {
+      if (recognitionRef.current && isListeningRef.current) {
+        recognitionRef.current.abort();
+      }
+    } catch {}
+    if (audioPlayerRef.current) {
+      try { audioPlayerRef.current.pause(); } catch {}
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try { window.speechSynthesis.cancel(); } catch {}
+    }
+    setIsSpeaking(false);
+    isSpeakingRef.current = false;
+    setShowVoiceMode(true);
+  }, []);
+
+  useEffect(() => {
+    const onOpenVoice = () => openVoiceModeCleanly();
+    window.addEventListener('open-voice-mode', onOpenVoice);
+    return () => window.removeEventListener('open-voice-mode', onOpenVoice);
+  }, [openVoiceModeCleanly]);
   const [apiKeyInput, setApiKeyInput] = useState<string>(() => getGeminiApiKey());
   const [showKeyPassword, setShowKeyPassword] = useState<boolean>(false);
   const [apiKeySavedStatus, setApiKeySavedStatus] = useState<string>('');
@@ -2199,6 +2222,7 @@ export const VirtualAssistant: React.FC<VirtualAssistantProps> = ({
   const handleChangeVoice = (newV: VoiceOption) => {
     setVoiceType(newV);
     localStorage.setItem('assistant_voice_type', newV);
+    if (showVoiceModeRef.current) return;
     const sample = newV === 'namminh' 
       ? 'Dạ, Nam Minh đã sẵn sàng phục vụ anh chị!' 
       : newV === 'hoaimy' 
@@ -2230,43 +2254,53 @@ export const VirtualAssistant: React.FC<VirtualAssistantProps> = ({
   if (!isVisible) {
     const isMobile = typeof window !== 'undefined' && window.innerWidth <= 768;
     return (
-      <div 
-        onClick={() => { 
-          setIsVisible(true); 
-          setShowCaption(true);
-          const greetingText = 'Dạ, em chào anh chị! Em là trợ lý của anh Nguyễn Kim Tuyến - Tổ dân phố Quảng Giao. Em đang lắng nghe đây ạ!';
-          setAssistantText(greetingText);
-          speakVietnameseAudio(greetingText);
+      <>
+        <div 
+          onClick={() => { 
+            setIsVisible(true); 
+            setShowCaption(true);
+            const greetingText = 'Dạ, em chào anh chị! Em là trợ lý của anh Nguyễn Kim Tuyến - Tổ dân phố Quảng Giao. Em đang lắng nghe đây ạ!';
+            setAssistantText(greetingText);
+            speakVietnameseAudio(greetingText);
 
-        }}
-        style={{
-          position: 'fixed',
-          bottom: isMobile ? '78px' : '15px',
-          left: isSidebarOpen ? '280px' : (isMobile ? '10px' : '20px'),
-          zIndex: 1180,
-          cursor: 'pointer',
-          transition: 'all 0.3s ease',
-          display: 'flex',
-          alignItems: 'center',
-          gap: isMobile ? '0px' : '8px',
-          background: 'rgba(255, 255, 255, 0.95)',
-          backdropFilter: 'blur(8px)',
-          padding: isMobile ? '3px' : '6px 14px 6px 6px',
-          borderRadius: '999px',
-          boxShadow: '0 6px 18px rgba(2, 132, 199, 0.25)',
-          border: '2px solid #38bdf8'
-        }}
-        title="Bấm để gọi Trợ lý Ảo"
-      >
-        <img 
-          src={frames.wave} 
-          alt="Trợ lý Ảo" 
-          style={{ width: isMobile ? '36px' : '38px', height: isMobile ? '36px' : '38px', borderRadius: '50%', objectFit: 'cover' }} 
+          }}
+          style={{
+            position: 'fixed',
+            bottom: isMobile ? '78px' : '15px',
+            left: isSidebarOpen ? '280px' : (isMobile ? '10px' : '20px'),
+            zIndex: 1180,
+            cursor: 'pointer',
+            transition: 'all 0.3s ease',
+            display: 'flex',
+            alignItems: 'center',
+            gap: isMobile ? '0px' : '8px',
+            background: 'rgba(255, 255, 255, 0.95)',
+            backdropFilter: 'blur(8px)',
+            padding: isMobile ? '3px' : '6px 14px 6px 6px',
+            borderRadius: '999px',
+            boxShadow: '0 6px 18px rgba(2, 132, 199, 0.25)',
+            border: '2px solid #38bdf8'
+          }}
+          title="Bấm để gọi Trợ lý Ảo"
+        >
+          <img 
+            src={frames.wave} 
+            alt="Trợ lý Ảo" 
+            style={{ width: isMobile ? '36px' : '38px', height: isMobile ? '36px' : '38px', borderRadius: '50%', objectFit: 'cover' }} 
+          />
+          {!isMobile && (
+            <span style={{ fontSize: '0.82rem', fontWeight: '700', color: '#0284c7' }}>Gọi Trợ lý Ảo</span>
+          )}
+        </div>
+        <VoiceChatOverlay
+          isOpen={showVoiceMode}
+          onClose={() => setShowVoiceMode(false)}
+          currentTab={currentTab}
+          onNavigate={onNavigate}
+          initialVoice={voiceType}
+          onVoiceChange={(nextVoice) => handleChangeVoice(nextVoice)}
         />
-        {!isMobile && (
-          <span style={{ fontSize: '0.82rem', fontWeight: '700', color: '#0284c7' }}>Gọi Trợ lý Ảo</span>
-        )}
-      </div>
+      </>
     );
   }
 
@@ -2547,16 +2581,7 @@ export const VirtualAssistant: React.FC<VirtualAssistantProps> = ({
           type="button"
           onClick={(e) => {
             e.stopPropagation();
-            stopListeningSafely();
-            if (audioPlayerRef.current) {
-              try { audioPlayerRef.current.pause(); } catch {}
-            }
-            if ('speechSynthesis' in window) {
-              try { window.speechSynthesis.cancel(); } catch {}
-            }
-            setIsSpeaking(false);
-            isSpeakingRef.current = false;
-            setShowVoiceMode(true);
+            openVoiceModeCleanly();
           }}
           style={{
             background: 'linear-gradient(135deg, #059669 0%, #0284c7 100%)',
