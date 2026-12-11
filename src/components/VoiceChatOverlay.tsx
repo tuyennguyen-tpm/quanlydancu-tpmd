@@ -3,14 +3,16 @@ import { Mic, MicOff, X, MessageSquare, Volume2, PhoneOff, RefreshCw, Key, Minim
 import {
   getGeminiApiKey,
   getAssistantMemories,
-  saveAssistantMemory,
 } from '../services/ai';
 import {
   GeminiLiveClient,
-  ASSISTANT_LIVE_TOOLS,
   type LiveConnectionState,
   type LiveVoiceName,
 } from '../services/geminiLive';
+import {
+  FULL_ASSISTANT_LIVE_TOOLS,
+  executeLiveDbTool,
+} from '../services/liveDbTools';
 import { db } from '../services/db';
 import type { Household, Resident } from '../types';
 
@@ -47,15 +49,6 @@ const getVoiceLabel = (v: VoiceModeOption): string => {
   if (v === 'namminh') return '👨 Nam (Puck)';
   return '🎙️ Trầm (Charon)';
 };
-
-const normalizeVi = (s: string): string =>
-  (s || '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/đ/g, 'd')
-    .replace(/Đ/g, 'D')
-    .toLowerCase()
-    .trim();
 
 export const VoiceChatOverlay: React.FC<VoiceChatOverlayProps> = ({
   isOpen,
@@ -174,81 +167,32 @@ DỮ LIỆU HIỆN TẠI CỦA TỔ DÂN PHỐ QUẢNG GIAO:
 SỔ TAY KÝ ỨC ĐÃ GHI NHỚ:
 ${memoryText}
 
-CÔNG CỤ BẠN CÓ THỂ GỌI KHI CẦN:
-- Dùng search_residents khi người dùng hỏi tìm ai đó, hỏi hộ gia đình, CCCD, số điện thoại.
-- Dùng navigate_tab khi người dùng nhờ mở một mục trong phần mềm.
-- Dùng get_overview_stats khi cần kiểm tra lại số liệu tổng quan mới nhất.
-- Dùng save_memory khi người dùng dặn "nhớ giúp em/anh...".`;
+CÔNG CỤ TRA CỨU TOÀN BỘ CSDL (LUÔN GỌI CÔNG CỤ KHI NGƯỜI DÙNG HỎI DỮ LIỆU THẬT, KHÔNG ĐOÁN):
+- get_household_detail: Tra cứu chi tiết 1 hộ khẩu và TOÀN BỘ thành viên trong hộ (họ tên, quan hệ, năm sinh, CCCD, SĐT, diện hộ nghèo/chính sách/liệt sĩ, quà tặng). Đặt openOnScreen=true nếu người dùng muốn xem trên màn hình.
+- query_households_by_category: Thống kê & liệt kê hộ nghèo (poor), hộ cận nghèo (near_poor), gia đình chính sách (policy_family), gia đình liệt sĩ (martyr_family), gia đình người có công (meritorious_family), tất cả diện chính sách (all_policy), hộ đi làm ăn xa (away), hộ nông ngư nghiệp (agri), hoặc lọc theo tổ/cụm.
+- query_residents_stats: Lọc & đếm nhân khẩu theo tên, tuổi (người cao tuổi >=60 hoặc >=80, trẻ em, nghĩa vụ quân sự), giới tính, tạm trú/tạm vắng, hội đoàn (nct, ccb, pn, nd, tn), BHYT.
+- query_finance_and_funds: Tra cứu tổng thu chi, quỹ TDP, quỹ phường, nhà tài trợ, hoặc kiểm tra 1 hộ cụ thể đã đóng/còn thiếu quỹ nào.
+- query_party_info: Tra cứu đảng viên, chi bộ, sinh hoạt chi bộ, đảng phí, xếp loại.
+- query_community_and_docs: Tra cứu cuộc họp, biên bản, văn bản, kiến nghị của dân, an ninh, môi trường, hoạt động chính sách, hoặc số liệu tổng quan toàn TDP (topic="overview").
+- navigate_tab: Chuyển sang trang chức năng bất kỳ (kèm highlightQuery để tô sáng đối tượng).
+- save_memory: Lưu ghi nhớ lâu dài khi người dùng dặn.`;
   }, [currentTab]);
 
-  // Xử lý Tool Calls thời gian thực từ Gemini Live
+  // Xử lý Tool Calls thời gian thực từ Gemini Live trên toàn bộ CSDL
   const handleLiveToolCall = useCallback(
     async (call: { id: string; name: string; args: Record<string, any> }) => {
-      if (call.name === 'get_overview_stats') {
-        await refreshDbSnapshot();
-        const s = dbSnapshotRef.current;
-        return {
-          total_households: s.activeHouseholds,
-          total_residents: s.activeResidents,
-          temporary_residents: s.tempCount,
-          party_members: s.partyCount,
-        };
-      }
-
-      if (call.name === 'navigate_tab') {
-        const tabId = String(call.args?.tabId || '').trim();
-        if (tabId && onNavigate) {
-          onNavigate(tabId);
-          return { success: true, navigated_to: tabId };
-        }
-        return { success: false, message: 'Không xác định được trang cần mở.' };
-      }
-
-      if (call.name === 'save_memory') {
-        const content = String(call.args?.content || '').trim();
-        const rawCat = String(call.args?.category || 'note');
-        const category = (['profile', 'task', 'note', 'community', 'preference'].includes(rawCat)
-          ? rawCat
-          : 'note') as 'profile' | 'task' | 'note' | 'community' | 'preference';
-        if (content) {
-          saveAssistantMemory({ category, content });
-          return { success: true, saved: content };
-        }
-        return { success: false, message: 'Nội dung ghi nhớ trống.' };
-      }
-
-      if (call.name === 'search_residents') {
-        const q = String(call.args?.query || '').trim();
-        if (!q) return { results: [], total: 0 };
-
-        if (dbSnapshotRef.current.residents.length === 0) {
-          await refreshDbSnapshot();
-        }
-        const nq = normalizeVi(q);
-        const matches = dbSnapshotRef.current.residents
-          .filter((r) => {
-            const hay = normalizeVi(
-              `${r.full_name || ''} ${r.cccd || ''} ${r.phone || ''} ${r.household_id || ''}`
-            );
-            return hay.includes(nq);
-          })
-          .slice(0, 6)
-          .map((r) => ({
-            full_name: r.full_name,
-            dob: r.dob || '',
-            gender: r.gender || '',
-            cccd: r.cccd || '',
-            phone: r.phone || '',
-            relationship_with_head: r.relationship_with_head || '',
-            status: r.status || 'permanent',
-          }));
-
-        return { total: matches.length, results: matches };
-      }
-
-      return { error: `Unknown tool: ${call.name}` };
+      const s = dbSnapshotRef.current;
+      return executeLiveDbTool(call, {
+        onNavigate,
+        fallbackCounts: {
+          households: s.activeHouseholds,
+          residents: s.activeResidents,
+          temp: s.tempCount,
+          party: s.partyCount,
+        },
+      });
     },
-    [onNavigate, refreshDbSnapshot]
+    [onNavigate]
   );
 
   // Khởi tạo / kết nối lại phiên Gemini Live
@@ -271,7 +215,7 @@ CÔNG CỤ BẠN CÓ THỂ GỌI KHI CẦN:
         apiKey,
         voiceName: mapVoiceToGeminiLive(chosenVoice),
         systemInstruction: buildSystemInstruction(),
-        tools: ASSISTANT_LIVE_TOOLS,
+        tools: FULL_ASSISTANT_LIVE_TOOLS,
         muted: false,
         callbacks: {
           onStateChange: (state: LiveConnectionState, detail?: string) => {
