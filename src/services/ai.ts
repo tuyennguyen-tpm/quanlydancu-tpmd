@@ -49,10 +49,62 @@ export function setGeminiApiKey(key: string): void {
 
 const SUPPORTED_MODELS = [
   "gemini-2.5-flash",
+  "gemini-2.5-flash-lite",
+  "gemini-flash-latest",
   "gemini-2.0-flash",
-  "gemini-2.0-flash-lite",
-  "gemini-1.5-flash"
+  "gemini-2.0-flash-lite"
 ];
+
+const WORKING_MODEL_KEY = "gemini_working_model";
+
+const getCandidateModels = (): string[] => {
+  const cached = typeof window !== 'undefined' ? localStorage.getItem(WORKING_MODEL_KEY)?.trim() : '';
+  if (cached && !SUPPORTED_MODELS.includes(cached)) {
+    return [cached, ...SUPPORTED_MODELS];
+  }
+  if (cached) {
+    return [cached, ...SUPPORTED_MODELS.filter((m) => m !== cached)];
+  }
+  return SUPPORTED_MODELS;
+};
+
+/**
+ * Tự động dò danh sách model Gemini khả dụng từ Google API (ListModels)
+ * để tránh lỗi 404 khi Google cập nhật hoặc ngừng hỗ trợ tên model cũ.
+ */
+async function discoverGeminiModels(key: string): Promise<string[]> {
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}`
+    );
+    if (!res.ok) return [];
+    const data = await res.json().catch(() => ({}));
+    const list: any[] = Array.isArray(data?.models) ? data.models : [];
+    return list
+      .filter((m) => {
+        const methods: string[] = m?.supportedGenerationMethods || [];
+        const name = String(m?.name || '').toLowerCase();
+        return (
+          methods.includes('generateContent') &&
+          name.includes('gemini') &&
+          !name.includes('embedding') &&
+          !name.includes('imagen') &&
+          !name.includes('tts') &&
+          !name.includes('audio') &&
+          !name.includes('robotics')
+        );
+      })
+      .map((m) => String(m.name).replace(/^models\//, ''))
+      .sort((a, b) => {
+        const score = (n: string) =>
+          (n.includes('2.5-flash') ? 0 : n.includes('flash') ? 1 : n.includes('pro') ? 2 : 3);
+        return score(a) - score(b);
+      })
+      .slice(0, 5);
+  } catch {
+    return [];
+  }
+}
 
 const GEMINI_TIMEOUT_MS = 20000;
 
@@ -64,98 +116,147 @@ export async function testGeminiApiKey(key: string): Promise<{ success: boolean;
   if (!cleanKey) {
     return { success: false, message: 'Vui lòng nhập mã Gemini API Key trước khi kiểm tra!' };
   }
+
+  let modelsToTry = getCandidateModels();
   let lastMsg = '';
-  for (const model of SUPPORTED_MODELS) {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 15000);
-    try {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(cleanKey)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ contents: [{ parts: [{ text: '1+1=' }] }] }),
-          signal: controller.signal
+  let sawQuotaLimit = false;
+
+  const tryList = async (models: string[]): Promise<{ success: boolean; message: string } | null> => {
+    for (const model of models) {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 15000);
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(cleanKey)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ contents: [{ parts: [{ text: '1+1=' }] }] }),
+            signal: controller.signal
+          }
+        );
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) {
+          if (typeof window !== 'undefined') localStorage.setItem(WORKING_MODEL_KEY, model);
+          return { success: true, message: `✓ Kết nối Google Gemini (${model}) thành công! Trợ lý AI đã sẵn sàng hoạt động siêu tốc.` };
         }
-      );
-      const data = await res.json().catch(() => ({}));
-      if (res.ok) {
-        return { success: true, message: `✓ Kết nối Google Gemini (${model}) thành công! Trợ lý AI đã sẵn sàng hoạt động siêu tốc.` };
+        const rawMsg = data?.error?.message || res.statusText;
+        if (res.status === 403 && rawMsg.toLowerCase().includes('leaked')) {
+          return {
+            success: false,
+            message: '⚠️ Mã API Key này đã bị Google khóa do bị lộ (Leaked). Vui lòng tạo mã mới tại aistudio.google.com/app/apikey!'
+          };
+        }
+        if ([400, 401, 403].includes(res.status)) {
+          return {
+            success: false,
+            message: `⚠️ Mã API Key không hợp lệ (${res.status}): ${rawMsg}`
+          };
+        }
+        if (res.status === 429) {
+          sawQuotaLimit = true;
+          lastMsg = '⚠️ Mã API Key hợp lệ nhưng đang hết hạn mức miễn phí tạm thời (429). Bạn có thể đợi 1 phút rồi thử lại hoặc tạo khóa mới miễn phí tại aistudio.google.com/apikey.';
+          continue;
+        }
+        if (res.status !== 404 || !lastMsg) {
+          lastMsg = `⚠️ Lỗi từ Google (${res.status}): ${rawMsg}`;
+        }
+      } catch (err: any) {
+        if (err?.name === 'AbortError') {
+          lastMsg = '⚠️ Quá 15 giây không có phản hồi từ máy chủ Google. Vui lòng kiểm tra lại mạng Internet.';
+        } else {
+          lastMsg = `⚠️ Lỗi kết nối: ${err?.message || err}`;
+        }
+      } finally {
+        clearTimeout(timeoutId);
       }
-      const rawMsg = data?.error?.message || res.statusText;
-      if (res.status === 403 && rawMsg.toLowerCase().includes('leaked')) {
-        return {
-          success: false,
-          message: '⚠️ Mã API Key này đã bị Google khóa do bị lộ (Leaked). Vui lòng tạo mã mới tại aistudio.google.com/app/apikey!'
-        };
-      }
-      if ([400, 401, 403].includes(res.status)) {
-        return {
-          success: false,
-          message: `⚠️ Mã API Key không hợp lệ (${res.status}): ${rawMsg}`
-        };
-      }
-      lastMsg = `⚠️ Lỗi từ Google (${res.status}): ${rawMsg}`;
-    } catch (err: any) {
-      if (err?.name === 'AbortError') {
-        lastMsg = '⚠️ Quá 15 giây không có phản hồi từ máy chủ Google. Vui lòng kiểm tra lại mạng Internet.';
-      } else {
-        lastMsg = `⚠️ Lỗi kết nối: ${err?.message || err}`;
-      }
-    } finally {
-      clearTimeout(timeoutId);
+    }
+    return null;
+  };
+
+  const firstRes = await tryList(modelsToTry);
+  if (firstRes) return firstRes;
+
+  // Nếu chưa gặp lỗi khóa/quota, tự động dò danh sách model sống từ Google ListModels
+  if (!sawQuotaLimit) {
+    const discovered = (await discoverGeminiModels(cleanKey)).filter((m) => !modelsToTry.includes(m));
+    if (discovered.length > 0) {
+      const secondRes = await tryList(discovered);
+      if (secondRes) return secondRes;
     }
   }
+
   return { success: false, message: lastMsg || '⚠️ Không thể kết nối Google Gemini.' };
 }
 
 /**
- * Gọi Gemini qua REST với timeout ngắn cho model 3.8-flash.
- * - 400/401/403 (key sai, bị khóa, leak): dừng ngay và thông báo rõ ràng.
+ * Gọi Gemini qua REST với danh sách model mới nhất + tự động dò model khả dụng.
  */
 async function callGeminiREST(key: string, prompt: string): Promise<{ text: string; error: string }> {
   let lastError = '';
-  for (const model of SUPPORTED_MODELS) {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
-    try {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
-          signal: controller.signal
+  const initialModels = getCandidateModels();
+  const tryModels = async (models: string[]) => {
+    for (const model of models) {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
+            signal: controller.signal
+          }
+        );
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) {
+          const text = (data?.candidates?.[0]?.content?.parts || [])
+            .map((p: any) => p?.text || '')
+            .join('')
+            .trim();
+          if (text) {
+            if (typeof window !== 'undefined') localStorage.setItem(WORKING_MODEL_KEY, model);
+            return { text, error: '' };
+          }
+          lastError = 'Gemini không trả về nội dung.';
+          continue;
         }
-      );
-      const data = await res.json().catch(() => ({}));
-      if (res.ok) {
-        const text = (data?.candidates?.[0]?.content?.parts || [])
-          .map((p: any) => p?.text || '')
-          .join('')
-          .trim();
-        if (text) return { text, error: '' };
-        lastError = 'Gemini không trả về nội dung.';
-        continue;
+        const rawMsg = data?.error?.message || res.statusText;
+        if (res.status === 403 && rawMsg.toLowerCase().includes('leaked')) {
+          lastError = 'Mã Gemini API Key đã bị Google khóa do bị lộ (Leaked). Vui lòng tạo mã mới tại aistudio.google.com/app/apikey.';
+          return { text: '', error: lastError };
+        }
+        if (res.status === 503) {
+          lastError = 'Máy chủ Google Gemini đang quá tải tạm thời (503 High Demand).';
+          continue;
+        }
+        if (res.status === 429) {
+          lastError = 'Khóa Gemini API Key đang hết hạn mức miễn phí tạm thời (429). Vui lòng đợi 1 phút hoặc đổi khóa mới.';
+          continue;
+        }
+        if (res.status !== 404 || !lastError) {
+          lastError = `Gemini (${res.status}): ${rawMsg}`;
+        }
+        console.warn(`[Gemini ${model}]`, lastError);
+        if ([400, 401, 403].includes(res.status)) return { text: '', error: lastError };
+      } catch (err: any) {
+        lastError = err?.name === 'AbortError' ? 'Gemini phản hồi quá lâu (hết thời gian chờ 15s).' : `Gemini: ${err?.message || err}`;
+        console.warn(`[Gemini ${model}]`, lastError);
+      } finally {
+        clearTimeout(timeoutId);
       }
-      const rawMsg = data?.error?.message || res.statusText;
-      if (res.status === 403 && rawMsg.toLowerCase().includes('leaked')) {
-        lastError = 'Mã Gemini API Key đã bị Google khóa do bị lộ (Leaked). Vui lòng tạo mã mới tại aistudio.google.com/app/apikey.';
-        break;
-      }
-      if (res.status === 503) {
-        lastError = 'Máy chủ Google Gemini đang quá tải tạm thời (503 High Demand).';
-        continue;
-      }
-      lastError = `Gemini (${res.status}): ${rawMsg}`;
-      console.warn(`[Gemini ${model}]`, lastError);
-      if ([400, 401, 403].includes(res.status)) break;
-    } catch (err: any) {
-      lastError = err?.name === 'AbortError' ? 'Gemini phản hồi quá lâu (hết thời gian chờ 15s).' : `Gemini: ${err?.message || err}`;
-      console.warn(`[Gemini ${model}]`, lastError);
-    } finally {
-      clearTimeout(timeoutId);
     }
+    return null;
+  };
+
+  const first = await tryModels(initialModels);
+  if (first) return first;
+
+  const discovered = (await discoverGeminiModels(key)).filter((m) => !initialModels.includes(m));
+  if (discovered.length > 0) {
+    const second = await tryModels(discovered);
+    if (second) return second;
   }
   return { text: '', error: lastError };
 }
