@@ -37,6 +37,7 @@ import {
   syncAssistantDataFromCloud,
   type AssistantMemory
 } from '../services/ai';
+import { VoiceChatOverlay } from './VoiceChatOverlay';
 
 interface VirtualAssistantProps {
   isSidebarOpen: boolean;
@@ -83,6 +84,9 @@ export const VirtualAssistant: React.FC<VirtualAssistantProps> = ({
   });
 
   const [showApiKeyModal, setShowApiKeyModal] = useState<boolean>(false);
+  const [showVoiceMode, setShowVoiceMode] = useState<boolean>(false);
+  const showVoiceModeRef = useRef<boolean>(false);
+  showVoiceModeRef.current = showVoiceMode;
   const [apiKeyInput, setApiKeyInput] = useState<string>(() => getGeminiApiKey());
   const [showKeyPassword, setShowKeyPassword] = useState<boolean>(false);
   const [apiKeySavedStatus, setApiKeySavedStatus] = useState<string>('');
@@ -290,6 +294,7 @@ export const VirtualAssistant: React.FC<VirtualAssistantProps> = ({
 
   // 1. Tự động bật/tắt Micro an toàn (TUYỆT ĐỐI KHÔNG BẬT KHI TRỢ LÝ ĐANG NÓI ĐỂ CHỐNG HÚ VỌNG TỪ LOA)
   const startListeningSafely = useCallback(() => {
+    if (showVoiceModeRef.current) return; // Đang mở chế độ Voice Mode toàn màn hình -> nhường micro
     if (!isAutoHandsFreeRef.current) return;
     if (isSpeakingRef.current) return; // Đang nói -> Tuyệt đối không bật mic
     try {
@@ -2537,6 +2542,44 @@ export const VirtualAssistant: React.FC<VirtualAssistantProps> = ({
 
         <span style={{ color: 'rgba(255,255,255,0.2)' }}>|</span>
 
+        {/* Nút bật Chế độ Trò chuyện Giọng nói 2 chiều kiểu ChatGPT Voice Mode */}
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            stopListeningSafely();
+            if (audioPlayerRef.current) {
+              try { audioPlayerRef.current.pause(); } catch {}
+            }
+            if ('speechSynthesis' in window) {
+              try { window.speechSynthesis.cancel(); } catch {}
+            }
+            setIsSpeaking(false);
+            isSpeakingRef.current = false;
+            setShowVoiceMode(true);
+          }}
+          style={{
+            background: 'linear-gradient(135deg, #059669 0%, #0284c7 100%)',
+            border: 'none',
+            borderRadius: '999px',
+            color: '#ffffff',
+            cursor: 'pointer',
+            fontSize: '0.66rem',
+            fontWeight: 800,
+            padding: '2px 8px',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '3px',
+            whiteSpace: 'nowrap',
+            boxShadow: '0 0 8px rgba(16, 185, 129, 0.45)'
+          }}
+          title="Mở chế độ Gemini Live 2 chiều (nói chuyện trực tiếp như người thật)"
+        >
+          <span>🎙️ Live</span>
+        </button>
+
+        <span style={{ color: 'rgba(255,255,255,0.2)' }}>|</span>
+
         {/* Nút bật tắt âm thanh */}
         <button
           onClick={(e) => {
@@ -3071,6 +3114,24 @@ export const VirtualAssistant: React.FC<VirtualAssistantProps> = ({
           </div>
         </div>
       )}
+
+      {/* CHẾ ĐỘ TRÒ CHUYỆN GIỌNG NÓI 2 CHIỀU TRỰC TIẾP (GEMINI LIVE) */}
+      <VoiceChatOverlay
+        isOpen={showVoiceMode}
+        onClose={() => setShowVoiceMode(false)}
+        currentTab={currentTab}
+        onNavigate={onNavigate}
+        initialVoice={voiceType}
+        onVoiceChange={(nextVoice) => handleChangeVoice(nextVoice)}
+        onOpenApiKeyModal={() => {
+          setShowVoiceMode(false);
+          setShowApiKeyModal(true);
+        }}
+        householdCount={totalHouseholdsCount}
+        residentCount={totalResidentsCount}
+        temporaryResidentCount={totalTempCount}
+        partyMemberCount={totalPartyCount}
+      />
 
       <style>{`
         @keyframes floatingGirl {
