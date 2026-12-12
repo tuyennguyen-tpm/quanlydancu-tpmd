@@ -154,7 +154,9 @@ export const VoiceChatOverlay: React.FC<VoiceChatOverlayProps> = ({
         : '- Người dùng là anh Nguyễn Kim Tuyến - Tổ trưởng Tổ dân phố Quảng Giao.';
 
     const piiSecurityRule = allowPII
-      ? ''
+      ? `\n\nQUYỀN TRA CỨU DỮ LIỆU (ADMIN / TỔ TRƯỞNG TDP):
+- Người dùng hiện tại là Admin hoặc Tổ trưởng Tổ dân phố Quảng Giao đã xác thực, CÓ ĐẦY ĐỦ QUYỀN tra cứu CSDL nội bộ của Tổ dân phố.
+- Khi người dùng hỏi Ngày tháng năm sinh, Số CCCD hoặc Số điện thoại của hộ dân / nhân khẩu, BẮT BUỘC gọi công cụ (get_household_detail hoặc query_residents_stats) và ĐỌC TRỰC TIẾP, ĐẦY ĐỦ, CHÍNH XÁC ngày sinh, số CCCD, số điện thoại từ kết quả trả về (không từ chối).`
       : `\n\nQUY TẮC BẢO MẬT BẮT BUỘC (VAI TRÒ HẠN CHẾ):
 - Người dùng hiện tại KHÔNG phải Admin hoặc Tổ trưởng TDP.
 - TUYỆT ĐỐI KHÔNG đọc, cung cấp hay tiết lộ Ngày tháng năm sinh, Số CCCD (và ngày cấp), hoặc Số điện thoại của bất kỳ công dân/chủ hộ nào.
@@ -306,6 +308,16 @@ CÔNG CỤ TRA CỨU TOÀN BỘ CSDL (LUÔN GỌI CÔNG CỤ KHI NGƯỜI DÙNG 
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
+
+  // Nếu người dùng đổi vai trò (VD: từ Demo sang Admin / Tổ trưởng TDP) khi đang mở Live -> tự động kết nối lại để cập nhật quyền tra cứu
+  useEffect(() => {
+    if (!isOpen) return;
+    const onRoleChanged = () => {
+      startLiveSession(voiceType);
+    };
+    window.addEventListener('role-changed', onRoleChanged);
+    return () => window.removeEventListener('role-changed', onRoleChanged);
+  }, [isOpen, startLiveSession, voiceType]);
 
   const handleToggleMute = () => {
     const nextMuted = !isMuted;

@@ -38,8 +38,14 @@ const calcAge = (dob?: string): number | null => {
 export const canAiReadSensitivePII = (): boolean => {
   if (typeof window === 'undefined') return false;
   if (localStorage.getItem('guest_mode') === 'true') return false;
-  const role = localStorage.getItem('current_role') || 'mat_tran';
-  return role === 'admin' || role === 'to_truong';
+  const role = (localStorage.getItem('current_role') || '').trim().toLowerCase();
+  return (
+    role === 'admin' ||
+    role === 'to_truong' ||
+    role === 'super_admin' ||
+    role === 'ward_admin' ||
+    role === 'tdp_leader'
+  );
 };
 
 const POLICY_LABELS: Record<string, string> = {
@@ -456,8 +462,12 @@ export async function executeLiveDbTool(
       };
     });
 
+    const allowPII = canAiReadSensitivePII();
     return {
       total_matched_households: matchedHouseholdIds.size,
+      pii_access: allowPII
+        ? 'AUTHORIZED_ADMIN_OR_LEADER: Được phép đọc đầy đủ ngày sinh (dob), số CCCD (cccd) và số điện thoại (phone) cho người dùng.'
+        : 'RESTRICTED: Đã ẩn ngày sinh, CCCD và số điện thoại. Hãy từ chối lịch sự nếu người dùng hỏi 3 thông tin này.',
       showing: details.length,
       households: details,
     };
@@ -590,9 +600,13 @@ export async function executeLiveDbTool(
       return true;
     });
 
+    const allowPII = canAiReadSensitivePII();
     return {
       total_matched: filtered.length,
       showing: Math.min(limit, filtered.length),
+      pii_access: allowPII
+        ? 'AUTHORIZED_ADMIN_OR_LEADER: Được phép đọc đầy đủ ngày sinh (dob), số CCCD (cccd) và số điện thoại (phone) cho người dùng.'
+        : 'RESTRICTED: Đã ẩn ngày sinh, CCCD và số điện thoại. Hãy từ chối lịch sự nếu người dùng hỏi 3 thông tin này.',
       residents: filtered.slice(0, limit).map((r) => {
         const hh = hhMap.get(r.household_id);
         const allowPII = canAiReadSensitivePII();
