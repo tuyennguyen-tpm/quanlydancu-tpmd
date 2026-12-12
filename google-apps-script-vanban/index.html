@@ -1,0 +1,655 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>vanbanhanhchinh.kimtuyenAI</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; background: #f3f4f6; color: #0f172a; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+    .topbar { background: linear-gradient(90deg, #b71c1c 0%, #c62828 100%); color: #fff; padding: 8px 14px; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .brand { display: flex; align-items: center; gap: 8px; }
+    .vn-badge { width: 30px; height: 30px; border-radius: 50%; background: #fff; color: #b71c1c; font-weight: 900; font-size: 12px; display: flex; align-items: center; justify-content: center; }
+    .nav-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .pill { background: rgba(255,255,255,0.16); border: 1px solid rgba(255,255,255,0.28); color: #fff; border-radius: 8px; padding: 5px 10px; font-size: 12px; font-weight: 700; cursor: pointer; }
+    .pill:hover { background: rgba(255,255,255,0.26); }
+    .pill-ai { background: #facc15; color: #713f12; border: none; }
+    .badge-std { padding: 4px 10px; border-radius: 999px; background: rgba(255,255,255,0.2); font-size: 11px; font-weight: 700; }
+    .stepper { background: #fff; border-bottom: 1px solid #e2e8f0; padding: 6px 14px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .step-btn { padding: 6px 12px; border-radius: 8px; border: 1px solid #e2e8f0; background: #f8fafc; color: #475569; font-weight: 600; font-size: 12.5px; cursor: pointer; }
+    .step-btn.active { border: 1.5px solid #b71c1c; background: #fef2f2; color: #b71c1c; font-weight: 800; }
+    .workspace { flex: 1; display: flex; min-height: 0; overflow: hidden; }
+    .left-panel { width: 450px; max-width: 92vw; background: #fff; border-right: 1px solid #e2e8f0; display: flex; flex-direction: column; overflow: hidden; flex-shrink: 0; }
+    .left-panel.collapsed { display: none; }
+    .left-scroll { flex: 1; overflow-y: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 11px; font-size: 13px; }
+    .preview-area { flex: 1; background: #e5e7eb; overflow: auto; padding: 22px 18px 76px; display: flex; flex-direction: column; align-items: center; position: relative; }
+    .a4-paper { background: #fff; box-shadow: 0 10px 30px rgba(15,23,42,0.16); padding: 75px 57px 75px 113px; font-family: 'Times New Roman', Times, serif; font-size: 14pt; line-height: 1.45; color: #000; position: relative; overflow: hidden; transform-origin: top center; }
+    .a4-body p { margin: 0 0 8px 0; text-align: justify; text-indent: 38px; }
+    .a4-body p[style*="center"] { text-indent: 0; }
+    .a4-body table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 12.5pt; }
+    .a4-body th, .a4-body td { border: 1px solid #000; padding: 4px 6px; }
+    .box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 7px; }
+    label.lbl { display: block; font-size: 12px; font-weight: 700; color: #334155; margin-bottom: 3px; }
+    input[type="text"], input[type="date"], input[type="password"], select, textarea { width: 100%; padding: 7px 9px; border-radius: 7px; border: 1px solid #cbd5e1; font-size: 13px; background: #fff; color: #0f172a; }
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .btn { padding: 7px 12px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; color: #334155; font-weight: 600; font-size: 12.5px; cursor: pointer; }
+    .btn-red { background: #b71c1c; color: #fff; border: none; font-weight: 700; }
+    .btn-blue { background: #1d4ed8; color: #fff; border: none; font-weight: 700; }
+    .btn-green { background: #15803d; color: #fff; border: none; font-weight: 700; }
+    .toolbar { background: #f8fafc; border-bottom: 1px solid #e2e8f0; padding: 6px; display: flex; flex-wrap: wrap; gap: 4px; }
+    .tb { min-width: 28px; height: 28px; padding: 0 6px; border-radius: 6px; border: 1px solid #e2e8f0; background: #fff; cursor: pointer; font-size: 12px; font-weight: 700; color: #334155; }
+    .editor-box { min-height: 190px; max-height: 300px; overflow-y: auto; padding: 10px 12px; outline: none; font-family: 'Times New Roman', serif; font-size: 15px; line-height: 1.5; }
+    .zoom-pill { position: sticky; bottom: 10px; margin-top: 16px; background: rgba(15,23,42,0.9); color: #fff; border-radius: 999px; padding: 6px 14px; display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; z-index: 20; }
+    .zoom-pill button { background: rgba(255,255,255,0.16); border: none; color: #fff; border-radius: 6px; padding: 2px 8px; cursor: pointer; font-weight: 700; }
+    .modal-bg { position: fixed; inset: 0; background: rgba(15,23,42,0.58); z-index: 999; display: none; align-items: center; justify-content: center; padding: 14px; }
+    .modal-bg.open { display: flex; }
+    .modal-card { background: #fff; border-radius: 14px; width: 100%; max-width: 680px; max-height: 86vh; overflow-y: auto; padding: 18px 20px; box-shadow: 0 25px 60px rgba(0,0,0,0.28); }
+    .toast { position: fixed; top: 14px; right: 14px; background: #0f172a; color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 13px; font-weight: 600; z-index: 2000; display: none; box-shadow: 0 10px 25px rgba(0,0,0,0.25); }
+    @media (max-width: 860px) { .workspace { flex-direction: column; overflow: auto; } .left-panel { width: 100%; max-width: 100%; border-right: none; border-bottom: 1px solid #e2e8f0; } }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand">
+      <div class="vn-badge">VN</div>
+      <div>
+        <div style="font-weight:800;font-size:14.5px;line-height:1.15;">vanbanhanhchinh.kimtuyenAI</div>
+        <div style="font-size:11px;opacity:0.9;">Soạn thảo văn bản chuẩn Nghị định 30/2020</div>
+      </div>
+    </div>
+    <div class="nav-actions">
+      <button class="pill" onclick="openModal('docsModal')">📂 Văn bản (<span id="docCount">1</span>)</button>
+      <button class="pill" onclick="createNewDoc()">➕ Mới</button>
+      <button class="pill" onclick="openModal('tplModal')">📚 Thư viện mẫu</button>
+      <button class="pill" onclick="printA4()">🖨️ In / PDF</button>
+      <button class="pill" onclick="exportWordDoc()">📄 Xuất Word</button>
+      <button class="pill" onclick="saveGoogleDocs()">☁️ Google Docs</button>
+      <button class="pill" onclick="openModal('wmModal')">💧 Watermark</button>
+      <button class="pill pill-ai" onclick="openModal('aiModal')">✨ AI Key</button>
+      <span class="badge-std" id="stdBadge">Chuẩn Nghị định 30</span>
+    </div>
+  </div>
+
+  <div class="stepper">
+    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+      <button class="step-btn active" id="st1" onclick="setStep(1)">1. Cấu hình chung</button>
+      <button class="step-btn" id="st2" onclick="setStep(2)">2. Nội dung văn bản</button>
+      <button class="step-btn" id="st3" onclick="setStep(3)">3. Trợ lý AI & Hoàn thiện</button>
+    </div>
+    <button class="btn" onclick="togglePanel()">◧ Thu gọn / Mở bảng soạn thảo</button>
+  </div>
+
+  <div class="workspace">
+    <div class="left-panel" id="leftPanel">
+      <div class="left-scroll">
+        <!-- BƯỚC 1 -->
+        <div id="step1Pane" style="display:flex;flex-direction:column;gap:10px;">
+          <div class="box">
+            <div style="font-weight:800;">🏢 Hồ sơ đơn vị</div>
+            <select id="profileSelect" onchange="applyProfile(this.value)">
+              <option value="">-- Chọn nhanh hồ sơ đơn vị --</option>
+              <option value="tdp">Tổ dân phố Quảng Giao (Hành chính)</option>
+              <option value="cb">Chi bộ TDP Quảng Giao (Đảng)</option>
+              <option value="mt">Ban CT Mặt trận TDP Quảng Giao</option>
+            </select>
+          </div>
+
+          <div class="grid2">
+            <div>
+              <label class="lbl">Hình thức văn bản</label>
+              <select id="regime" onchange="onRegimeChange()">
+                <option value="hanh_chinh">Hành chính (NĐ 30/2020)</option>
+                <option value="dang">Đảng (HD 05-HD/VPTW)</option>
+                <option value="doan">Đoàn (HD 29)</option>
+                <option value="mat_tran">Mặt trận (QĐ 207)</option>
+                <option value="hop_dong">Hợp đồng (Kinh tế - Dân sự)</option>
+                <option value="don_ca_nhan">Đơn & biểu mẫu cá nhân</option>
+              </select>
+            </div>
+            <div>
+              <label class="lbl">Loại văn bản</label>
+              <select id="docType" onchange="syncFromInputs(true)"></select>
+            </div>
+          </div>
+
+          <div id="agencyFields" style="display:flex;flex-direction:column;gap:8px;">
+            <div><label class="lbl">Cơ quan chủ quản</label><input type="text" id="parentAgency" oninput="syncFromInputs()" /></div>
+            <div><label class="lbl">Cơ quan ban hành *</label><input type="text" id="issuingAgency" oninput="syncFromInputs()" /></div>
+          </div>
+
+          <div id="contractFields" class="box" style="display:none;">
+            <div style="font-weight:800;">Thông tin Bên A & Bên B</div>
+            <input type="text" id="partyAName" placeholder="Tên đơn vị / Cá nhân Bên A" oninput="syncFromInputs()" />
+            <input type="text" id="partyARep" placeholder="Đại diện Bên A" oninput="syncFromInputs()" />
+            <input type="text" id="partyBName" placeholder="Tên đơn vị / Cá nhân Bên B" oninput="syncFromInputs()" />
+            <input type="text" id="partyBRep" placeholder="Đại diện Bên B" oninput="syncFromInputs()" />
+          </div>
+
+          <div id="petitionFields" style="display:none;">
+            <label class="lbl">Kính gửi</label>
+            <input type="text" id="kinhGui" placeholder="UBND phường Nam Sầm Sơn" oninput="syncFromInputs()" />
+          </div>
+
+          <div id="numberFields" style="display:flex;flex-direction:column;gap:8px;">
+            <div class="grid2">
+              <div>
+                <label class="lbl">Số thứ tự</label>
+                <div style="display:flex;gap:4px;">
+                  <input type="text" id="seqNumber" oninput="syncFromInputs(true)" />
+                  <button class="btn" onclick="nextSeq()" title="Tự tăng số">+1</button>
+                </div>
+              </div>
+              <div><label class="lbl">Mã đơn vị</label><input type="text" id="unitCode" oninput="syncFromInputs(true)" /></div>
+            </div>
+            <div><label class="lbl">Số & Ký hiệu đầy đủ</label><input type="text" id="fullDocNumber" oninput="syncFromInputs()" /></div>
+          </div>
+
+          <div class="grid2">
+            <div><label class="lbl">Địa danh</label><input type="text" id="location" oninput="syncFromInputs()" /></div>
+            <div><label class="lbl">Ngày ban hành</label><input type="date" id="issueDate" oninput="syncFromInputs(true)" /></div>
+          </div>
+
+          <div class="grid2 box">
+            <div>
+              <label class="lbl">Khổ giấy A4</label>
+              <label><input type="radio" name="orient" value="portrait" checked onchange="syncFromInputs()" /> Dọc</label>
+              <label style="margin-left:10px;"><input type="radio" name="orient" value="landscape" onchange="syncFromInputs()" /> Ngang</label>
+            </div>
+            <div>
+              <label class="lbl">Căn chỉnh Header: <span id="hdrPctVal">48</span>%</label>
+              <input type="range" id="headerSplit" min="30" max="70" value="48" oninput="document.getElementById('hdrPctVal').innerText=this.value;syncFromInputs()" style="width:100%;" />
+            </div>
+          </div>
+
+          <button class="btn btn-red" style="padding:10px;" onclick="setStep(2)">Tiếp tục: Soạn nội dung ➔</button>
+        </div>
+
+        <!-- BƯỚC 2 -->
+        <div id="step2Pane" style="display:none;flex-direction:column;gap:10px;">
+          <div>
+            <label class="lbl">Trích yếu nội dung</label>
+            <textarea id="abstract" rows="2" oninput="syncFromInputs()"></textarea>
+          </div>
+
+          <div style="display:flex;gap:6px;">
+            <input type="text" id="aiPrompt" placeholder="Yêu cầu cho AI viết nội dung (tùy chọn)..." />
+            <button class="btn btn-red" style="white-space:nowrap;" onclick="runAiGenerate()">✨ AI viết</button>
+          </div>
+
+          <div style="border:1px solid #cbd5e1;border-radius:10px;overflow:hidden;">
+            <div class="toolbar">
+              <button class="tb" onclick="fmt('undo')">↶</button>
+              <button class="tb" onclick="fmt('redo')">↷</button>
+              <button class="tb" onclick="fmt('bold')"><b>B</b></button>
+              <button class="tb" onclick="fmt('italic')"><i>I</i></button>
+              <button class="tb" onclick="fmt('underline')"><u>U</u></button>
+              <button class="tb" onclick="fmt('justifyLeft')">≡L</button>
+              <button class="tb" onclick="fmt('justifyCenter')">≡C</button>
+              <button class="tb" onclick="fmt('justifyRight')">≡R</button>
+              <button class="tb" onclick="fmt('justifyFull')">≡J</button>
+              <button class="tb" onclick="toUpperSel()">AA</button>
+              <button class="tb" style="color:#b71c1c;" onclick="insertArticle()">+Điều</button>
+              <button class="tb" onclick="fmt('insertText','./.')">./.</button>
+              <button class="tb" onclick="insertTable()">⊞ Bảng</button>
+              <button class="tb" onclick="insertBox()">▢ Khung</button>
+            </div>
+            <div id="bodyEditor" class="editor-box" contenteditable="true" oninput="syncFromInputs()"></div>
+            <div style="background:#f8fafc;border-top:1px solid #e2e8f0;padding:4px 10px;font-size:11px;color:#64748b;" id="statsBar">0 từ · 0 ký tự</div>
+          </div>
+
+          <div class="box">
+            <div style="font-weight:800;">✍️ Thẩm quyền ký</div>
+            <input type="text" id="signerAuthority" placeholder="Quyền hạn ký (VD: TM. ỦY BAN NHÂN DÂN)" oninput="syncFromInputs()" />
+            <input type="text" id="signerTitle" placeholder="Chức vụ (VD: TỔ TRƯỞNG)" oninput="syncFromInputs()" />
+            <input type="text" id="signerName" placeholder="Họ tên người ký" oninput="syncFromInputs()" />
+          </div>
+
+          <div class="box">
+            <label class="lbl">📨 Nơi nhận (mỗi dòng 1 nơi nhận)</label>
+            <textarea id="recipients" rows="3" oninput="syncFromInputs()"></textarea>
+          </div>
+
+          <div id="checkBanner" style="display:none;padding:9px 11px;border-radius:8px;font-size:12px;"></div>
+
+          <div style="display:flex;flex-wrap:wrap;gap:6px;">
+            <button class="btn" onclick="checkFormat()">✅ Kiểm tra thể thức</button>
+            <button class="btn" onclick="runAiPolish()">✨ Chuẩn hóa câu chữ</button>
+            <button class="btn btn-blue" onclick="exportWordDoc()">📄 Xuất Word</button>
+            <button class="btn btn-red" onclick="printA4()">🖨️ In / PDF</button>
+          </div>
+        </div>
+
+        <!-- BƯỚC 3 -->
+        <div id="step3Pane" style="display:none;flex-direction:column;gap:10px;">
+          <div class="box" style="background:#fef2f2;border-color:#fecaca;">
+            <div style="font-weight:800;color:#991b1b;">✨ Trợ lý AI & Hoàn thiện văn bản</div>
+            <div style="font-size:12px;color:#7f1d1d;">Rà soát thể thức, chuẩn hóa văn phong hành chính công vụ và xuất bản chính thức.</div>
+          </div>
+          <button class="btn" onclick="checkFormat()">✅ Kiểm tra thể thức văn bản</button>
+          <button class="btn" onclick="runAiPolish()">✨ AI chuẩn hóa câu chữ hành chính</button>
+          <button class="btn" onclick="runAiSpell()">🔎 AI kiểm tra chính tả</button>
+          <button class="btn btn-blue" style="padding:10px;" onclick="exportWordDoc()">📄 Tải file Word (.doc) chuẩn NĐ 30</button>
+          <button class="btn btn-green" style="padding:10px;" onclick="saveGoogleDocs()">☁️ Lưu thẳng thành Google Docs trên Drive</button>
+          <button class="btn btn-red" style="padding:10px;" onclick="printA4()">🖨️ In trực tiếp / Xuất PDF (A4)</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="preview-area">
+      <div id="a4Paper" class="a4-paper"></div>
+      <div class="zoom-pill">
+        <span>Xem trước A4</span>
+        <button onclick="setZoom(zoom-10)">−</button>
+        <span id="zoomLabel">85%</span>
+        <button onclick="setZoom(zoom+10)">+</button>
+        <button onclick="setZoom(100)">100%</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL THƯ VIỆN MẪU -->
+  <div class="modal-bg" id="tplModal" onclick="closeModal('tplModal')">
+    <div class="modal-card" onclick="event.stopPropagation()">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <strong>📚 Thư viện mẫu văn bản chuẩn</strong>
+        <button class="btn" onclick="closeModal('tplModal')">✕</button>
+      </div>
+      <div id="tplList" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(195px,1fr));gap:8px;"></div>
+    </div>
+  </div>
+
+  <!-- MODAL VĂN BẢN ĐÃ LƯU -->
+  <div class="modal-bg" id="docsModal" onclick="closeModal('docsModal')">
+    <div class="modal-card" onclick="event.stopPropagation()">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <strong>📂 Văn bản của tôi (lưu cục bộ)</strong>
+        <button class="btn" onclick="closeModal('docsModal')">✕</button>
+      </div>
+      <div id="savedDocsList" style="display:flex;flex-direction:column;gap:8px;"></div>
+    </div>
+  </div>
+
+  <!-- MODAL WATERMARK -->
+  <div class="modal-bg" id="wmModal" onclick="closeModal('wmModal')">
+    <div class="modal-card" style="max-width:440px;" onclick="event.stopPropagation()">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+        <strong>💧 Cấu hình Watermark</strong>
+        <button class="btn" onclick="closeModal('wmModal')">✕</button>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:10px;">
+        <label><input type="checkbox" id="wmEnabled" onchange="updateWm()" /> Bật chữ chìm (Watermark)</label>
+        <div><label class="lbl">Nội dung chữ:</label><input type="text" id="wmText" value="BẢN NHÁP" oninput="updateWm()" /></div>
+        <div class="grid2">
+          <div><label class="lbl">Cỡ chữ (pt)</label><input type="range" id="wmSize" min="20" max="140" value="64" oninput="updateWm()" /></div>
+          <div><label class="lbl">Độ mờ (%)</label><input type="range" id="wmOpacity" min="5" max="80" value="20" oninput="updateWm()" /></div>
+        </div>
+        <button class="btn btn-red" onclick="closeModal('wmModal')">Xong</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL AI KEY -->
+  <div class="modal-bg" id="aiModal" onclick="closeModal('aiModal')">
+    <div class="modal-card" style="max-width:460px;" onclick="event.stopPropagation()">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <strong>✨ Cấu hình khóa Google Gemini AI</strong>
+        <button class="btn" onclick="closeModal('aiModal')">✕</button>
+      </div>
+      <p style="font-size:12.5px;color:#475569;margin-top:0;">Lấy khóa miễn phí tại <a href="https://aistudio.google.com/apikey" target="_blank">aistudio.google.com/apikey</a> (hoặc cài trong Script Properties của Google Apps Script).</p>
+      <input type="password" id="geminiKeyInput" placeholder="Dán mã AIzaSy... vào đây" />
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
+        <button class="btn" onclick="closeModal('aiModal')">Đóng</button>
+        <button class="btn btn-red" onclick="saveAiKey()">Lưu khóa AI</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    var REGIMES = {
+      hanh_chinh: { badge: 'Chuẩn Nghị định 30', qh: 'CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM', tn: 'Độc lập - Tự do - Hạnh phúc', types: [['Thông báo','TB'],['Quyết định','QĐ'],['Nghị quyết','NQ'],['Công văn',''],['Báo cáo','BC'],['Tờ trình','TTr'],['Kế hoạch','KH'],['Biên bản','BB'],['Giấy mời','GM'],['Chỉ thị','CT'],['Quy chế','QC'],['Hướng dẫn','HD'],['Chương trình','CTr'],['Giấy giới thiệu','GGT'],['Giấy ủy quyền','GUQ']] },
+      dang: { badge: 'Chuẩn Đảng (HD 05)', qh: 'ĐẢNG CỘNG SẢN VIỆT NAM', tn: '', star: true, types: [['Nghị quyết','NQ'],['Quyết định','QĐ'],['Kết luận','KL'],['Thông báo','TB'],['Báo cáo','BC'],['Kế hoạch','KH'],['Tờ trình','TTr'],['Công văn','CV'],['Biên bản','BB'],['Thông tri','TT'],['Giấy mời','GM']] },
+      doan: { badge: 'Chuẩn Đoàn (HD 29)', qh: 'ĐOÀN TNCS HỒ CHÍ MINH', tn: '', types: [['Nghị quyết','NQ'],['Quyết định','QĐ'],['Kế hoạch','KH'],['Báo cáo','BC'],['Thông báo','TB'],['Công văn','CV']] },
+      mat_tran: { badge: 'Chuẩn Mặt trận (QĐ 207)', qh: 'ỦY BAN MTTQ VIỆT NAM', tn: '', types: [['Nghị quyết','NQ'],['Quyết định','QĐ'],['Báo cáo','BC'],['Kế hoạch','KH'],['Thông tri','TT'],['Lời kêu gọi','LKG']] },
+      hop_dong: { badge: 'Chuẩn Hợp đồng', qh: 'CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM', tn: 'Độc lập - Tự do - Hạnh phúc', isContract: true, types: [['Hợp đồng kinh tế','HĐKT'],['Hợp đồng dịch vụ','HĐDV'],['Hợp đồng lao động','HĐLĐ'],['Hợp đồng mua bán','HĐMB'],['Hợp đồng thuê nhà','HĐT'],['Biên bản thanh lý','BBTL']] },
+      don_ca_nhan: { badge: 'Đơn & Biểu mẫu', qh: 'CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM', tn: 'Độc lập - Tự do - Hạnh phúc', isPetition: true, types: [['Đơn đề nghị',''],['Đơn xin phép',''],['Đơn kiến nghị',''],['Bản tường trình',''],['Bản cam kết',''],['Đơn xin nghỉ phép','']] }
+    };
+
+    var TEMPLATES = [
+      { title: 'Thông báo họp dân', regime: 'hanh_chinh', docType: 'Thông báo', abs: 'Về việc tổ chức họp toàn thể nhân dân Tổ dân phố Quảng Giao', body: '<p>Thực hiện kế hoạch công tác của Tổ dân phố Quảng Giao, kính mời đại diện các hộ gia đình tham dự cuộc họp dân:</p><p><strong>1. Thời gian & Địa điểm:</strong> 19h30 ngày ..... tại Nhà văn hóa TDP Quảng Giao.</p><p><strong>2. Nội dung:</strong> Triển khai công tác vệ sinh môi trường, an ninh trật tự và các khoản quỹ năm 2026.</p><p>Rất mong bà con tham dự đầy đủ, đúng giờ./.</p>' },
+      { title: 'Quyết định (cá biệt)', regime: 'hanh_chinh', docType: 'Quyết định', abs: 'Về việc thành lập Tổ công tác triển khai nhiệm vụ tại Tổ dân phố', body: '<p><em>Căn cứ chức năng, nhiệm vụ của Tổ dân phố Quảng Giao;</em></p><p style="text-align:center;"><strong>QUYẾT ĐỊNH:</strong></p><p><strong>Điều 1.</strong> Thành lập Tổ công tác gồm các ông (bà) có tên trong danh sách kèm theo.</p><p><strong>Điều 2.</strong> Quyết định này có hiệu lực kể từ ngày ký./.</p>' },
+      { title: 'Tờ trình đề nghị', regime: 'hanh_chinh', docType: 'Tờ trình', abs: 'Về việc đề nghị UBND phường xem xét hỗ trợ nâng cấp hạ tầng khu dân cư', body: '<p style="text-align:center;">Kính gửi: <strong>UBND phường Nam Sầm Sơn</strong></p><p>Tổ dân phố Quảng Giao kính trình UBND phường xem xét, phê duyệt đề xuất nâng cấp hệ thống chiếu sáng và đường ngõ tại khu dân cư.</p><p>Kính mong Quý Ủy ban quan tâm xem xét, tạo điều kiện./.</p>' },
+      { title: 'Báo cáo tổng kết', regime: 'hanh_chinh', docType: 'Báo cáo', abs: 'Báo cáo kết quả thực hiện nhiệm vụ công tác năm 2026', body: '<p><strong>I. KẾT QUẢ ĐẠT ĐƯỢC:</strong> Tình hình kinh tế - xã hội, an ninh trật tự trên địa bàn ổn định, 100% hộ dân chấp hành tốt quy ước khu dân cư.</p><p><strong>II. PHƯƠNG HƯỚNG THỜI GIAN TỚI:</strong> Tiếp tục đẩy mạnh chuyển đổi số và phong trào xây dựng khu dân cư văn minh./.</p>' },
+      { title: 'Nghị quyết Chi bộ (Đảng)', regime: 'dang', docType: 'Nghị quyết', abs: 'Về lãnh đạo thực hiện nhiệm vụ chính trị tháng tới', body: '<p>Căn cứ Nghị quyết Đảng ủy phường Nam Sầm Sơn, Chi bộ TDP Quảng Giao thảo luận và quyết nghị:</p><p><strong>1. Mục tiêu:</strong> Giữ vững danh hiệu Chi bộ hoàn thành xuất sắc nhiệm vụ.</p><p><strong>2. Giải pháp:</strong> 100% đảng viên gương mẫu đi đầu trong các phong trào địa phương./.</p>' },
+      { title: 'Lịch công tác tuần (A4 Ngang)', regime: 'hanh_chinh', docType: 'Thông báo', orient: 'landscape', abs: 'Lịch công tác tuần của Ban điều hành Tổ dân phố Quảng Giao', body: '<table><thead><tr><th>Thứ</th><th>Buổi sáng</th><th>Buổi chiều</th><th>Địa điểm</th></tr></thead><tbody><tr><td>Thứ 2</td><td>Giao ban đầu tuần</td><td>Kiểm tra địa bàn</td><td>Nhà văn hóa</td></tr><tr><td>Thứ 4</td><td>Cập nhật CSDL dân cư</td><td>Họp tổ tự quản</td><td>Nhà văn hóa</td></tr><tr><td>Thứ 6</td><td>Tiếp công dân</td><td>Báo cáo UBND phường</td><td>Nhà văn hóa</td></tr></tbody></table>' },
+      { title: 'Hợp đồng dịch vụ', regime: 'hop_dong', docType: 'Hợp đồng dịch vụ', abs: 'Hợp đồng cung cấp dịch vụ tại Tổ dân phố Quảng Giao', body: '<p><strong>Điều 1. Nội dung công việc:</strong> Bên B thực hiện cung cấp dịch vụ theo đúng yêu cầu kỹ thuật và tiến độ của Bên A.</p><p><strong>Điều 2. Giá trị & Thanh toán:</strong> Thanh toán theo nghiệm thu thực tế. Hợp đồng lập thành 02 bản có giá trị như nhau./.</p>' },
+      { title: 'Đơn đề nghị (cá nhân)', regime: 'don_ca_nhan', docType: 'Đơn đề nghị', abs: 'Về việc đề nghị xác nhận thông tin cư trú', body: '<p>Tôi tên là: <strong>Nguyễn Văn A</strong> — Địa chỉ: TDP Quảng Giao, phường Nam Sầm Sơn, tỉnh Thanh Hóa.</p><p>Nay tôi viết đơn này kính đề nghị Quý cơ quan xem xét, xác nhận nội dung liên quan để tôi hoàn thiện hồ sơ cá nhân. Tôi xin chân thành cảm ơn!</p>' }
+    ];
+
+    var docs = [];
+    var curId = '';
+    var zoom = 85;
+    var wm = { enabled: false, text: 'BẢN NHÁP', size: 64, opacity: 20 };
+
+    function showToast(msg) {
+      var t = document.getElementById('toast');
+      t.innerText = msg; t.style.display = 'block';
+      clearTimeout(window._tt); window._tt = setTimeout(function(){ t.style.display = 'none'; }, 2800);
+    }
+    function openModal(id) { document.getElementById(id).classList.add('open'); if (id === 'docsModal') renderDocsList(); }
+    function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+    function togglePanel() { document.getElementById('leftPanel').classList.toggle('collapsed'); }
+
+    function makeDefaultDoc() {
+      return {
+        id: 'd-' + Date.now(),
+        regime: 'hanh_chinh', docType: 'Thông báo',
+        parentAgency: 'UBND PHƯỜNG NAM SẦM SƠN', issuingAgency: 'TỔ DÂN PHỐ QUẢNG GIAO',
+        seqNumber: '01', unitCode: 'TDPQG', fullDocNumber: 'Số: 01/TB-TDPQG',
+        location: 'Nam Sầm Sơn', issueDate: new Date().toISOString().slice(0, 10),
+        orientation: 'portrait', headerSplit: 48,
+        abstract: 'Về việc triển khai nhiệm vụ công tác tại Tổ dân phố Quảng Giao',
+        bodyHtml: '<p>Thực hiện kế hoạch công tác của UBND phường Nam Sầm Sơn, Tổ dân phố Quảng Giao thông báo tới toàn thể nhân dân nội dung sau:</p><p><strong>1. Nội dung triển khai:</strong> Đề nghị các hộ gia đình tham gia đầy đủ các hoạt động chung của khu dân cư.</p><p>Trân trọng thông báo!./.</p>',
+        signerAuthority: '', signerTitle: 'TỔ TRƯỞNG', signerName: 'Nguyễn Kim Tuyến',
+        recipients: 'UBND phường Nam Sầm Sơn (để b/c)\nCác Tổ tự quản TDP Quảng Giao\nLưu: VT',
+        partyAName: 'TỔ DÂN PHỐ QUẢNG GIAO', partyARep: 'Nguyễn Kim Tuyến', partyBName: '', partyBRep: '',
+        kinhGui: 'UBND phường Nam Sầm Sơn'
+      };
+    }
+
+    function getCur() { return docs.find(function(d){ return d.id === curId; }) || docs[0]; }
+    function saveDocs() { try { localStorage.setItem('kt_gas_docs', JSON.stringify(docs)); } catch(e){} document.getElementById('docCount').innerText = docs.length; }
+
+    function populateTypes(regimeId, selectedType) {
+      var sel = document.getElementById('docType');
+      var list = (REGIMES[regimeId] || REGIMES.hanh_chinh).types;
+      sel.innerHTML = list.map(function(t){ return '<option value="' + t[0] + '">' + t[0] + '</option>'; }).join('');
+      if (selectedType && list.some(function(t){ return t[0] === selectedType; })) sel.value = selectedType;
+    }
+
+    function composeNum(d) {
+      var cfg = REGIMES[d.regime] || REGIMES.hanh_chinh;
+      var found = cfg.types.find(function(t){ return t[0] === d.docType; });
+      var code = found ? found[1] : '';
+      var yr = (d.issueDate || '2026').slice(0, 4);
+      if (d.regime === 'don_ca_nhan') return '';
+      if (d.regime === 'hop_dong') return d.seqNumber + '/' + yr + '/' + (code || 'HĐKT') + '-' + d.unitCode;
+      if (d.regime === 'dang') return 'Số ' + d.seqNumber + (code ? '-' + code : '') + '/' + d.unitCode;
+      if (d.regime === 'doan') return 'Số: ' + d.seqNumber + (code ? '-' + code : '') + '/' + d.unitCode;
+      return 'Số: ' + d.seqNumber + '/' + (code ? code + '-' : '') + d.unitCode;
+    }
+
+    function loadDocToForm(d) {
+      document.getElementById('regime').value = d.regime;
+      populateTypes(d.regime, d.docType);
+      document.getElementById('parentAgency').value = d.parentAgency;
+      document.getElementById('issuingAgency').value = d.issuingAgency;
+      document.getElementById('seqNumber').value = d.seqNumber;
+      document.getElementById('unitCode').value = d.unitCode;
+      document.getElementById('fullDocNumber').value = d.fullDocNumber;
+      document.getElementById('location').value = d.location;
+      document.getElementById('issueDate').value = d.issueDate;
+      document.querySelector('input[name="orient"][value="' + d.orientation + '"]').checked = true;
+      document.getElementById('headerSplit').value = d.headerSplit || 48;
+      document.getElementById('hdrPctVal').innerText = d.headerSplit || 48;
+      document.getElementById('abstract').value = d.abstract;
+      document.getElementById('bodyEditor').innerHTML = d.bodyHtml;
+      document.getElementById('signerAuthority').value = d.signerAuthority;
+      document.getElementById('signerTitle').value = d.signerTitle;
+      document.getElementById('signerName').value = d.signerName;
+      document.getElementById('recipients').value = d.recipients;
+      document.getElementById('partyAName').value = d.partyAName || '';
+      document.getElementById('partyARep').value = d.partyARep || '';
+      document.getElementById('partyBName').value = d.partyBName || '';
+      document.getElementById('partyBRep').value = d.partyBRep || '';
+      document.getElementById('kinhGui').value = d.kinhGui || '';
+      toggleRegimeFields(d.regime);
+      renderPreview();
+    }
+
+    function toggleRegimeFields(r) {
+      document.getElementById('agencyFields').style.display = (r === 'hop_dong' || r === 'don_ca_nhan') ? 'none' : 'flex';
+      document.getElementById('contractFields').style.display = (r === 'hop_dong') ? 'flex' : 'none';
+      document.getElementById('petitionFields').style.display = (r === 'don_ca_nhan') ? 'block' : 'none';
+      document.getElementById('numberFields').style.display = (r === 'don_ca_nhan') ? 'none' : 'flex';
+      document.getElementById('stdBadge').innerText = (REGIMES[r] || REGIMES.hanh_chinh).badge;
+    }
+
+    function onRegimeChange() {
+      var r = document.getElementById('regime').value;
+      populateTypes(r);
+      toggleRegimeFields(r);
+      syncFromInputs(true);
+    }
+
+    function syncFromInputs(recompose) {
+      var d = getCur();
+      d.regime = document.getElementById('regime').value;
+      d.docType = document.getElementById('docType').value;
+      d.parentAgency = document.getElementById('parentAgency').value;
+      d.issuingAgency = document.getElementById('issuingAgency').value;
+      d.seqNumber = document.getElementById('seqNumber').value;
+      d.unitCode = document.getElementById('unitCode').value;
+      if (recompose) {
+        d.fullDocNumber = composeNum(d);
+        document.getElementById('fullDocNumber').value = d.fullDocNumber;
+      } else {
+        d.fullDocNumber = document.getElementById('fullDocNumber').value;
+      }
+      d.location = document.getElementById('location').value;
+      d.issueDate = document.getElementById('issueDate').value;
+      d.orientation = document.querySelector('input[name="orient"]:checked').value;
+      d.headerSplit = Number(document.getElementById('headerSplit').value) || 48;
+      d.abstract = document.getElementById('abstract').value;
+      d.bodyHtml = document.getElementById('bodyEditor').innerHTML;
+      d.signerAuthority = document.getElementById('signerAuthority').value;
+      d.signerTitle = document.getElementById('signerTitle').value;
+      d.signerName = document.getElementById('signerName').value;
+      d.recipients = document.getElementById('recipients').value;
+      d.partyAName = document.getElementById('partyAName').value;
+      d.partyARep = document.getElementById('partyARep').value;
+      d.partyBName = document.getElementById('partyBName').value;
+      d.partyBRep = document.getElementById('partyBRep').value;
+      d.kinhGui = document.getElementById('kinhGui').value;
+      saveDocs();
+      renderPreview();
+    }
+
+    function formatDateVN(loc, iso) {
+      var dt = iso ? new Date(iso + 'T00:00:00') : new Date();
+      var dd = String(dt.getDate()).padStart(2,'0'), mm = String(dt.getMonth()+1).padStart(2,'0'), yy = dt.getFullYear();
+      return (loc || 'Nam Sầm Sơn') + ', ngày ' + dd + ' tháng ' + mm + ' năm ' + yy;
+    }
+
+    function buildDocInnerHtml(d) {
+      var cfg = REGIMES[d.regime] || REGIMES.hanh_chinh;
+      var dateStr = formatDateVN(d.location, d.issueDate);
+      var lp = d.headerSplit || 48, rp = 100 - lp;
+      var hdr = '';
+      if (cfg.isPetition) {
+        hdr = '<div style="text-align:center;margin-bottom:16px;"><div style="font-size:13pt;font-weight:bold;">'+cfg.qh+'</div><div style="font-size:14pt;font-weight:bold;text-decoration:underline;">'+cfg.tn+'</div></div>';
+      } else if (cfg.isContract) {
+        hdr = '<div style="text-align:center;margin-bottom:12px;"><div style="font-size:13pt;font-weight:bold;">'+cfg.qh+'</div><div style="font-size:14pt;font-weight:bold;text-decoration:underline;">'+cfg.tn+'</div><div style="font-size:13pt;font-style:italic;text-align:right;margin-top:8px;">'+dateStr+'</div></div>';
+      } else {
+        hdr = '<table style="width:100%;border-collapse:collapse;margin-bottom:14px;"><tr><td style="width:'+lp+'%;text-align:center;vertical-align:top;">'
+          + (d.parentAgency ? '<div style="font-size:12pt;">'+d.parentAgency.toUpperCase()+'</div>' : '')
+          + '<div style="font-size:12pt;font-weight:bold;">'+(d.issuingAgency||'').toUpperCase()+'</div>'
+          + (cfg.star ? '<div style="font-weight:bold;">*</div>' : '<div style="width:40%;border-bottom:1px solid #000;margin:3px auto;"></div>')
+          + '<div style="font-size:13pt;margin-top:4px;">'+d.fullDocNumber+'</div></td>'
+          + '<td style="width:'+rp+'%;text-align:center;vertical-align:top;"><div style="font-size:12pt;font-weight:bold;">'+cfg.qh+'</div>'
+          + (cfg.tn ? '<div style="font-size:13pt;font-weight:bold;">'+cfg.tn+'</div><div style="width:54%;border-bottom:1px solid #000;margin:3px auto;"></div>' : '')
+          + '<div style="font-size:13pt;font-style:italic;text-align:right;margin-top:8px;">'+dateStr+'</div></td></tr></table>';
+      }
+      var titleBlock = (d.docType === 'Công văn' && !cfg.isPetition)
+        ? '<div style="font-size:12pt;margin-bottom:12px;">' + d.abstract + '</div>'
+        : '<div style="text-align:center;margin:16px 0 12px;"><div style="font-size:14pt;font-weight:bold;">'+d.docType.toUpperCase()+'</div>'
+          + (d.abstract ? '<div style="font-size:14pt;font-weight:bold;margin-top:2px;">'+d.abstract+'</div>' : '') + '</div>';
+      var extra = '';
+      if (cfg.isPetition && d.kinhGui) extra = '<div style="text-align:center;font-weight:bold;margin-bottom:12px;">Kính gửi: '+d.kinhGui+'</div>';
+      if (cfg.isContract) extra = '<div style="margin-bottom:10px;"><div><strong>BÊN A:</strong> '+(d.partyAName||'...')+' (Đại diện: '+(d.partyARep||'...')+')</div><div><strong>BÊN B:</strong> '+(d.partyBName||'...')+' (Đại diện: '+(d.partyBRep||'...')+')</div></div>';
+
+      var recs = (d.recipients || '').split('\n').map(function(x){ return x.trim(); }).filter(Boolean);
+      var ftr = '';
+      if (cfg.isContract) {
+        ftr = '<table style="width:100%;margin-top:24px;"><tr><td style="width:50%;text-align:center;"><strong>ĐẠI DIỆN BÊN A</strong><div style="margin-top:64px;font-weight:bold;">'+(d.partyARep||'')+'</div></td><td style="width:50%;text-align:center;"><strong>ĐẠI DIỆN BÊN B</strong><div style="margin-top:64px;font-weight:bold;">'+(d.partyBRep||'')+'</div></td></tr></table>';
+      } else if (cfg.isPetition) {
+        ftr = '<table style="width:100%;margin-top:20px;"><tr><td style="width:45%;"></td><td style="width:55%;text-align:center;"><div style="font-style:italic;">'+dateStr+'</div><strong>NGƯỜI LÀM ĐƠN</strong><div style="margin-top:60px;font-weight:bold;">'+(d.signerName||'')+'</div></td></tr></table>';
+      } else {
+        ftr = '<table style="width:100%;margin-top:20px;"><tr><td style="width:48%;vertical-align:top;font-size:11pt;">'
+          + (recs.length ? '<div style="font-weight:bold;font-style:italic;font-size:12pt;">Nơi nhận:</div>' + recs.map(function(r,i){ return '<div>- '+r.replace(/[;.\s]+$/,'')+(i===recs.length-1?'.':';')+'</div>'; }).join('') : '')
+          + '</td><td style="width:52%;text-align:center;vertical-align:top;">'
+          + (d.signerAuthority ? '<div style="font-weight:bold;">'+d.signerAuthority.toUpperCase()+'</div>' : '')
+          + (d.signerTitle ? '<div style="font-weight:bold;">'+d.signerTitle.toUpperCase()+'</div>' : '')
+          + '<div style="margin-top:68px;font-weight:bold;">'+(d.signerName||'')+'</div></td></tr></table>';
+      }
+      return hdr + titleBlock + extra + '<div class="a4-body">' + d.bodyHtml + '</div>' + ftr;
+    }
+
+    function renderPreview() {
+      var d = getCur();
+      var paper = document.getElementById('a4Paper');
+      paper.style.width = d.orientation === 'landscape' ? '1122px' : '794px';
+      paper.style.minHeight = d.orientation === 'landscape' ? '794px' : '1122px';
+      paper.style.transform = 'scale(' + (zoom / 100) + ')';
+      var wmHtml = wm.enabled ? '<div style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) rotate(-45deg);opacity:'+(wm.opacity/100)+';font-size:'+wm.size+'pt;color:#94a3b8;font-weight:bold;pointer-events:none;white-space:nowrap;">'+wm.text+'</div>' : '';
+      paper.innerHTML = wmHtml + '<div style="position:relative;z-index:1;">' + buildDocInnerHtml(d) + '</div>';
+      var plain = (d.bodyHtml || '').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();
+      var words = plain ? plain.split(/\s+/).length : 0;
+      document.getElementById('statsBar').innerText = words + ' từ · ' + plain.length + ' ký tự';
+    }
+
+    function setZoom(z) { zoom = Math.max(40, Math.min(140, z)); document.getElementById('zoomLabel').innerText = zoom + '%'; renderPreview(); }
+    function setStep(n) {
+      [1,2,3].forEach(function(i){
+        document.getElementById('step'+i+'Pane').style.display = (i===n) ? 'flex' : 'none';
+        document.getElementById('st'+i).classList.toggle('active', i===n);
+      });
+    }
+    function applyProfile(v) {
+      var d = getCur();
+      if (v === 'tdp') { d.parentAgency='UBND PHƯỜNG NAM SẦM SƠN'; d.issuingAgency='TỔ DÂN PHỐ QUẢNG GIAO'; d.unitCode='TDPQG'; d.signerTitle='TỔ TRƯỞNG'; d.signerAuthority=''; }
+      if (v === 'cb') { d.regime='dang'; d.parentAgency='ĐẢNG ỦY PHƯỜNG NAM SẦM SƠN'; d.issuingAgency='CHI BỘ TDP QUẢNG GIAO'; d.unitCode='CBQG'; d.signerTitle='BÍ THƯ'; d.signerAuthority='T/M CHI BỘ'; }
+      if (v === 'mt') { d.regime='mat_tran'; d.parentAgency='ỦY BAN MTTQ PHƯỜNG NAM SẦM SƠN'; d.issuingAgency='BAN CT MẶT TRẬN TDP QUẢNG GIAO'; d.unitCode='BCTMT'; d.signerTitle='TRƯỞNG BAN'; d.signerAuthority='TM. BAN CÔNG TÁC MẶT TRẬN'; }
+      d.fullDocNumber = composeNum(d);
+      loadDocToForm(d); saveDocs(); showToast('Đã nạp hồ sơ đơn vị!');
+    }
+    function nextSeq() { var n = (parseInt(document.getElementById('seqNumber').value,10) || 0) + 1; document.getElementById('seqNumber').value = String(n).padStart(2,'0'); syncFromInputs(true); }
+    function fmt(cmd, val) { document.getElementById('bodyEditor').focus(); document.execCommand(cmd, false, val); syncFromInputs(); }
+    function toUpperSel() { var s = window.getSelection(); if (s && s.toString()) fmt('insertText', s.toString().toUpperCase()); }
+    function insertArticle() { var m = (getCur().bodyHtml.match(/Điều\s+\d+/gi)||[]).length; fmt('insertHTML', '<p><strong>Điều '+(m+1)+'.</strong> Nội dung điều khoản...</p>'); }
+    function insertTable() { fmt('insertHTML', '<table><thead><tr><th>STT</th><th>Nội dung</th><th>Ghi chú</th></tr></thead><tbody><tr><td>1</td><td>...</td><td>...</td></tr></tbody></table><p></p>'); }
+    function insertBox() { fmt('insertHTML', '<table><tbody><tr><td style="padding:8px;">Nội dung trong ô khung...</td></tr></tbody></table><p></p>'); }
+    function updateWm() { wm.enabled = document.getElementById('wmEnabled').checked; wm.text = document.getElementById('wmText').value; wm.size = Number(document.getElementById('wmSize').value); wm.opacity = Number(document.getElementById('wmOpacity').value); renderPreview(); }
+    function saveAiKey() { localStorage.setItem('kt_gas_gemini_key', document.getElementById('geminiKeyInput').value.trim()); closeModal('aiModal'); showToast('Đã lưu khóa Gemini AI!'); }
+
+    function checkFormat() {
+      var d = getCur(), errs = [];
+      if (!d.issuingAgency && d.regime !== 'don_ca_nhan' && d.regime !== 'hop_dong') errs.push('Thiếu tên Cơ quan ban hành.');
+      if (!d.abstract) errs.push('Thiếu Trích yếu nội dung.');
+      if (!d.signerName && d.regime !== 'hop_dong') errs.push('Chưa nhập Họ tên người ký.');
+      var b = document.getElementById('checkBanner');
+      b.style.display = 'block';
+      if (!errs.length) { b.style.background='#f0fdf4'; b.style.color='#166534'; b.innerHTML='✅ Không phát hiện lỗi thể thức!'; }
+      else { b.style.background='#fffbeb'; b.style.color='#92400e'; b.innerHTML='⚠️ Cần lưu ý:<br>• ' + errs.join('<br>• '); }
+    }
+
+    function callAi(prompt, onOk) {
+      showToast('✨ Đang gọi Google Gemini AI...');
+      var key = localStorage.getItem('kt_gas_gemini_key') || '';
+      if (window.google && google.script && google.script.run) {
+        google.script.run
+          .withSuccessHandler(function(r){ onOk(r.text || ''); })
+          .withFailureHandler(function(e){ showToast('⚠️ ' + (e.message || e)); })
+          .callGeminiServer(prompt, key);
+      } else {
+        if (!key) { openModal('aiModal'); return showToast('Vui lòng gắn khóa Gemini API Key!'); }
+        fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(key), {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+        }).then(function(r){ return r.json(); }).then(function(j){
+          var txt = (((j.candidates||[])[0]||{}).content||{}).parts ? j.candidates[0].content.parts.map(function(p){return p.text||'';}).join('') : '';
+          if (txt) onOk(txt); else showToast('⚠️ Không nhận được phản hồi từ Gemini.');
+        }).catch(function(e){ showToast('⚠️ ' + e.message); });
+      }
+    }
+
+    function runAiGenerate() {
+      var d = getCur();
+      var req = document.getElementById('aiPrompt').value;
+      callAi('Soạn phần nội dung chi tiết (chỉ trả về các thẻ HTML <p>, <strong>, <table>, không bao gồm Quốc hiệu/Chữ ký) cho ' + d.docType + ' với trích yếu: ' + d.abstract + '. Yêu cầu thêm: ' + req, function(txt){
+        var clean = txt.replace(/^```html\s*/i,'').replace(/```$/,'').trim();
+        document.getElementById('bodyEditor').innerHTML = clean;
+        syncFromInputs(); showToast('✅ AI đã soạn xong nội dung!');
+      });
+    }
+    function runAiPolish() {
+      callAi('Chuẩn hóa câu chữ hành chính công vụ Việt Nam (chỉ trả về HTML <p>, <strong>, <table>):\n' + getCur().bodyHtml, function(txt){
+        document.getElementById('bodyEditor').innerHTML = txt.replace(/^```html\s*/i,'').replace(/```$/,'').trim();
+        syncFromInputs(); showToast('✅ Đã chuẩn hóa câu chữ!');
+      });
+    }
+    function runAiSpell() {
+      var plain = getCur().bodyHtml.replace(/<[^>]+>/g,' ');
+      callAi('Kiểm tra lỗi chính tả tiếng Việt ngắn gọn cho đoạn sau:\n' + plain, function(txt){ alert('Kết quả kiểm tra chính tả AI:\n\n' + txt); });
+    }
+
+    function exportWordDoc() {
+      var d = getCur();
+      var html = '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8"><style>@page{size:A4 ' + d.orientation + ';margin:20mm 15mm 20mm 30mm;}body{font-family:"Times New Roman",serif;font-size:14pt;line-height:1.45;}p{margin:0 0 6pt;text-align:justify;text-indent:10mm;}table{width:100%;border-collapse:collapse;}th,td{border:1px solid #000;padding:4pt;}</style></head><body>' + buildDocInnerHtml(d) + '</body></html>';
+      var blob = new Blob(['\ufeff', html], { type: 'application/msword' });
+      var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = (d.docType || 'VanBan') + '_kimtuyenAI.doc'; a.click();
+      showToast('✅ Đã tải file Word chuẩn NĐ 30!');
+    }
+
+    function saveGoogleDocs() {
+      if (!(window.google && google.script && google.script.run)) {
+        return showToast('Tính năng Lưu Google Docs hoạt động khi chạy trên script.google.com!');
+      }
+      var d = getCur();
+      var plain = (d.issuingAgency + '\n' + d.fullDocNumber + '\n\n' + d.docType.toUpperCase() + '\n' + d.abstract + '\n\n' + d.bodyHtml.replace(/<\/p>/gi,'\n').replace(/<[^>]+>/g,''));
+      showToast('☁️ Đang tạo file Google Docs trên Drive...');
+      google.script.run
+        .withSuccessHandler(function(res){ showToast('✅ Đã lưu vào Google Drive!'); window.open(res.url, '_blank'); })
+        .withFailureHandler(function(e){ showToast('⚠️ ' + (e.message || e)); })
+        .saveToGoogleDocs(d.docType + ' - ' + d.abstract.slice(0,40), plain);
+    }
+
+    function printA4() {
+      var d = getCur(), w = window.open('', '_blank', 'width=960,height=780');
+      if (!w) return;
+      w.document.write('<html><head><meta charset="utf-8"><title>' + d.docType + '</title><style>@page{size:A4 ' + d.orientation + ';margin:20mm 15mm 20mm 30mm;}body{font-family:"Times New Roman",serif;font-size:14pt;line-height:1.45;}p{margin:0 0 6pt;text-align:justify;text-indent:10mm;}table{width:100%;border-collapse:collapse;}th,td{border:1px solid #000;padding:4pt;}</style></head><body>' + buildDocInnerHtml(d) + '<script>window.onload=function(){window.print();};<\/script></body></html>');
+      w.document.close();
+    }
+
+    function createNewDoc() { var nd = makeDefaultDoc(); docs.unshift(nd); curId = nd.id; saveDocs(); loadDocToForm(nd); setStep(1); showToast('Đã tạo văn bản mới!'); }
+    function renderDocsList() {
+      document.getElementById('savedDocsList').innerHTML = docs.map(function(d){
+        return '<div style="padding:9px 11px;border:1px solid '+(d.id===curId?'#b71c1c':'#e2e8f0')+';border-radius:8px;display:flex;justify-content:space-between;align-items:center;cursor:pointer;" onclick="curId=\''+d.id+'\';loadDocToForm(getCur());closeModal(\'docsModal\');">'
+          + '<div><strong>'+d.docType+'</strong> — '+(d.abstract||'Không trích yếu').slice(0,42)+'<div style="font-size:11px;color:#64748b;">'+d.fullDocNumber+'</div></div>'
+          + '<button class="btn" onclick="event.stopPropagation();if(docs.length>1){docs=docs.filter(function(x){return x.id!==\''+d.id+'\';});curId=docs[0].id;saveDocs();loadDocToForm(getCur());renderDocsList();}">🗑️</button></div>';
+      }).join('');
+    }
+
+    // Init
+    (function init(){
+      try { var s = JSON.parse(localStorage.getItem('kt_gas_docs') || '[]'); if (s.length) docs = s; } catch(e){}
+      if (!docs.length) docs = [makeDefaultDoc()];
+      curId = docs[0].id;
+      document.getElementById('geminiKeyInput').value = localStorage.getItem('kt_gas_gemini_key') || '';
+      document.getElementById('tplList').innerHTML = TEMPLATES.map(function(t, i){
+        return '<button class="btn" style="text-align:left;padding:10px;" onclick="applyTpl('+i+')"><strong>'+t.title+'</strong><div style="font-size:11px;color:#64748b;margin-top:2px;">'+t.docType+(t.orient==='landscape'?' • A4 Ngang':'')+'</div></button>';
+      }).join('');
+      saveDocs();
+      loadDocToForm(docs[0]);
+    })();
+
+    function applyTpl(i) {
+      var t = TEMPLATES[i], d = getCur();
+      d.regime = t.regime; d.docType = t.docType; d.abstract = t.abs; d.bodyHtml = t.body;
+      d.orientation = t.orient || 'portrait'; d.fullDocNumber = composeNum(d);
+      saveDocs(); loadDocToForm(d); closeModal('tplModal'); setStep(2); showToast('Đã áp dụng mẫu: ' + t.title);
+    }
+  </script>
+</body>
+</html>

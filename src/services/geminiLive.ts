@@ -1,4 +1,4 @@
-import { GoogleGenAI, Modality, Type, type LiveServerMessage, type Session, type FunctionDeclaration } from '@google/genai';
+import { GoogleGenAI, Modality, Type, EndSensitivity, type LiveServerMessage, type Session, type FunctionDeclaration } from '@google/genai';
 
 export type LiveVoiceName = 'Puck' | 'Aoede' | 'Charon' | 'Kore' | 'Fenrir' | 'Zephyr';
 
@@ -37,6 +37,8 @@ const FALLBACK_LIVE_MODELS = [
   'gemini-live-2.5-flash-preview',
   'gemini-2.0-flash-live-001',
 ];
+
+const CACHED_LIVE_MODEL_KEY = 'gemini_live_working_model_v1';
 
 export const ASSISTANT_LIVE_TOOLS: FunctionDeclaration[] = [
   {
@@ -308,22 +310,39 @@ export class GeminiLiveClient {
       return;
     }
 
-    // 3. Tự động tìm model Live khả dụng và kết nối WebSocket
+    // 3. Ưu tiên dùng ngay model Live đã chạy tốt (bỏ qua bước gọi ListModels chậm ~1-2s)
     const ai = new GoogleGenAI({ apiKey });
-    const candidateModels = await discoverLiveModels(apiKey);
+    const cachedModel = typeof window !== 'undefined' ? localStorage.getItem(CACHED_LIVE_MODEL_KEY)?.trim() : '';
+    const candidateModels = cachedModel
+      ? [cachedModel, ...FALLBACK_LIVE_MODELS.filter((m) => m !== cachedModel)]
+      : await discoverLiveModels(apiKey);
     const voiceName = options.voiceName || 'Puck';
 
     let lastConnectError = '';
     for (const model of candidateModels) {
       if (this.isDisconnecting) return;
       try {
-        const connectedSession = await this.tryConnectModel(ai, model, voiceName, options);
+        const connectedSession = await this.tryConnectModel(ai, model, voiceName, options, true);
         this.session = connectedSession;
         this.activeModelName = model;
         this.isConnected = true;
+        if (typeof window !== 'undefined') localStorage.setItem(CACHED_LIVE_MODEL_KEY, model);
         break;
       } catch (err: any) {
         lastConnectError = err?.message || String(err);
+        // Nếu model không hỗ trợ thinkingConfig/realtimeInputConfig -> thử lại chế độ tương thích
+        if (!/API key|403|401|leaked|invalid/i.test(lastConnectError)) {
+          try {
+            const fallbackSession = await this.tryConnectModel(ai, model, voiceName, options, false);
+            this.session = fallbackSession;
+            this.activeModelName = model;
+            this.isConnected = true;
+            if (typeof window !== 'undefined') localStorage.setItem(CACHED_LIVE_MODEL_KEY, model);
+            break;
+          } catch (fbErr: any) {
+            lastConnectError = fbErr?.message || String(fbErr);
+          }
+        }
         console.warn(`[GeminiLive] Không kết nối được model ${model}:`, lastConnectError);
         // Nếu lỗi API Key không hợp lệ thì dừng luôn không cần thử model khác
         if (/API key|403|401|leaked|invalid/i.test(lastConnectError)) {
@@ -360,7 +379,8 @@ export class GeminiLiveClient {
     ai: GoogleGenAI,
     model: string,
     voiceName: LiveVoiceName,
-    options: GeminiLiveOptions
+    options: GeminiLiveOptions,
+    useLowLatencyConfig = true
   ): Promise<Session> {
     return new Promise((resolve, reject) => {
       let settled = false;
@@ -375,25 +395,39 @@ export class GeminiLiveClient {
         }
       }, 10000);
 
+      const liveConfig: Record<string, any> = {
+        responseModalities: [Modality.AUDIO],
+        speechConfig: {
+          voiceConfig: {
+            prebuiltVoiceConfig: {
+              voiceName,
+            },
+          },
+        },
+        inputAudioTranscription: {},
+        outputAudioTranscription: {},
+        systemInstruction: options.systemInstruction
+          ? { parts: [{ text: options.systemInstruction }] }
+          : undefined,
+        tools: options.tools && options.tools.length > 0 ? [{ functionDeclarations: options.tools }] : undefined,
+      };
+
+      if (useLowLatencyConfig) {
+        // Tắt bước suy luận ngầm (thinkingBudget: 0) -> giảm 2-5 giây chờ mỗi lượt nói!
+        liveConfig.thinkingConfig = { thinkingBudget: 0 };
+        // Nhận diện kết thúc câu nói nhanh hơn (450ms thay vì ~1500ms mặc định)
+        liveConfig.realtimeInputConfig = {
+          automaticActivityDetection: {
+            endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_HIGH,
+            silenceDurationMs: 450,
+          },
+        };
+      }
+
       ai.live
         .connect({
           model,
-          config: {
-            responseModalities: [Modality.AUDIO],
-            speechConfig: {
-              voiceConfig: {
-                prebuiltVoiceConfig: {
-                  voiceName,
-                },
-              },
-            },
-            inputAudioTranscription: {},
-            outputAudioTranscription: {},
-            systemInstruction: options.systemInstruction
-              ? { parts: [{ text: options.systemInstruction }] }
-              : undefined,
-            tools: options.tools && options.tools.length > 0 ? [{ functionDeclarations: options.tools }] : undefined,
-          },
+          config: liveConfig,
           callbacks: {
             onopen: () => {
               // Đợi setupComplete hoặc resolve ngay sau khi socket mở
@@ -508,7 +542,7 @@ export class GeminiLiveClient {
           class PcmCaptureProcessor extends AudioWorkletProcessor {
             constructor() {
               super();
-              this._buffer = new Float32Array(2048);
+              this._buffer = new Float32Array(1024);
               this._offset = 0;
             }
             process(inputs) {

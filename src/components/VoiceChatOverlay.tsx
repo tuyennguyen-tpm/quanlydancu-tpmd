@@ -13,6 +13,7 @@ import {
   FULL_ASSISTANT_LIVE_TOOLS,
   executeLiveDbTool,
   canAiReadSensitivePII,
+  prewarmLiveDbCache,
 } from '../services/liveDbTools';
 import { db } from '../services/db';
 import type { Household, Resident } from '../types';
@@ -213,7 +214,9 @@ CÔNG CỤ TRA CỨU TOÀN BỘ CSDL (LUÔN GỌI CÔNG CỤ KHI NGƯỜI DÙNG 
       setVoiceState('connecting');
       setCurrentSubtitle('Đang mở Micro & kết nối đường truyền Kim Tuyến AI Live 2 chiều...');
 
-      await refreshDbSnapshot();
+      // Nạp sẵn cache CSDL song song để không làm chậm lúc kết nối WebSocket
+      refreshDbSnapshot();
+      prewarmLiveDbCache();
 
       if (!liveClientRef.current) {
         liveClientRef.current = new GeminiLiveClient();

@@ -311,7 +311,7 @@ export const FULL_ASSISTANT_LIVE_TOOLS: FunctionDeclaration[] = [
   },
 ];
 
-// Cache ngắn 20 giây cho households & residents để nhiều câu hỏi liên tiếp phản hồi tức thì (<20ms)
+// Cache 90 giây cho households & residents để nhiều câu hỏi liên tiếp phản hồi tức thì (<5ms)
 let cachedSnapshot: {
   ts: number;
   households: Household[];
@@ -320,7 +320,7 @@ let cachedSnapshot: {
 
 async function getCoreData(): Promise<{ households: Household[]; residents: Resident[] }> {
   const now = Date.now();
-  if (cachedSnapshot && now - cachedSnapshot.ts < 20000 && cachedSnapshot.households.length > 0) {
+  if (cachedSnapshot && now - cachedSnapshot.ts < 90000 && cachedSnapshot.households.length > 0) {
     return { households: cachedSnapshot.households, residents: cachedSnapshot.residents };
   }
   const [households, residents] = await Promise.all([
@@ -329,6 +329,10 @@ async function getCoreData(): Promise<{ households: Household[]; residents: Resi
   ]);
   cachedSnapshot = { ts: now, households, residents };
   return { households, residents };
+}
+
+export function prewarmLiveDbCache(): void {
+  getCoreData().catch(() => {});
 }
 
 function formatHouseholdSummary(h: Household, members: Resident[]) {
