@@ -4915,13 +4915,19 @@ const Households = () => {
         /* Modal Table */
         .members-modal-body {
           overflow-x: auto;
+          position: relative;
         }
 
         .modal-table {
           width: 100%;
-          border-collapse: collapse;
+          border-collapse: separate;
+          border-spacing: 0;
           text-align: left;
           font-size: 0.9rem;
+        }
+
+        .modal-table tbody tr {
+          background-color: #ffffff;
         }
  
         .modal-table th {
@@ -4937,6 +4943,29 @@ const Households = () => {
           padding: 14px 12px;
           border-bottom: 1px solid var(--border);
           vertical-align: middle;
+        }
+
+        /* Cố định cột Họ và tên bên trái khi kéo thanh trượt ngang */
+        .modal-table th:first-child {
+          position: sticky;
+          left: 0;
+          z-index: 3;
+          background-color: #f8fafc;
+          min-width: 155px;
+          max-width: 215px;
+          border-right: 1px solid #e2e8f0;
+          box-shadow: 3px 0 8px -2px rgba(15, 23, 42, 0.09);
+        }
+
+        .modal-table td:first-child:not([colspan]) {
+          position: sticky;
+          left: 0;
+          z-index: 2;
+          background-color: inherit;
+          min-width: 155px;
+          max-width: 215px;
+          border-right: 1px solid #e2e8f0;
+          box-shadow: 3px 0 8px -2px rgba(15, 23, 42, 0.08);
         }
  
         .relation-badge {
