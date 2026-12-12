@@ -191,6 +191,8 @@ const Households = () => {
 
   const isDemoRole = currentRole === 'demo' || currentRole === 'trang_chu';
   const isHomeReadOnly = isDemoRole || localStorage.getItem('guest_mode') === 'true';
+  // Chỉ Admin và Tổ trưởng TDP (không ở chế độ khách công khai) mới được xem Ngày sinh, CCCD, SĐT
+  const canViewSensitivePII = localStorage.getItem('guest_mode') !== 'true' && (currentRole === 'admin' || currentRole === 'to_truong');
   const isCanBoChung = currentRole === 'chung' || currentRole === 'admin' || currentRole === 'to_truong' || currentRole === 'all' || currentRole === 'can_bo_chung';
   const canPrintExport = !isThuQuy && isCanBoChung && !isDemoRole && localStorage.getItem('guest_mode') !== 'true';
 
@@ -1402,7 +1404,7 @@ const Households = () => {
     }
 
     const rowsHtml = members.map((r, index) => {
-      const formattedDob = r.dob ? formatToDisplayDate(r.dob) : '';
+      const formattedDob = canViewSensitivePII && r.dob ? formatToDisplayDate(r.dob) : '';
       const statusText = r.status === 'resident' ? 'Thường trú' :
                          r.status === 'temporary_resident' ? 'Tạm trú' :
                          r.status === 'temporary_absent' ? 'Tạm vắng' : 'Đã mất';
@@ -1413,9 +1415,9 @@ const Households = () => {
           <td style="text-align: center;">${r.gender === 'male' ? 'Nam' : r.gender === 'female' ? 'Nữ' : 'Khác'}</td>
           <td style="text-align: center;">${formattedDob}</td>
           <td style="text-align: center;">${r.relationship_with_head}</td>
-          <td style="text-align: center;">${r.cccd || ''}</td>
-          <td style="text-align: center;">${r.cccd_issue_date ? formatToDisplayDate(r.cccd_issue_date) : ''}</td>
-          <td style="text-align: center;">${r.phone || ''}</td>
+          <td style="text-align: center;">${canViewSensitivePII ? (r.cccd || '') : ''}</td>
+          <td style="text-align: center;">${canViewSensitivePII && r.cccd_issue_date ? formatToDisplayDate(r.cccd_issue_date) : ''}</td>
+          <td style="text-align: center;">${canViewSensitivePII ? (r.phone || '') : ''}</td>
           <td>${r.occupation || ''}</td>
           <td style="text-align: center;">${statusText}</td>
           <td>${r.notes || ''}</td>
@@ -2355,9 +2357,9 @@ const Households = () => {
         const headRes = (h.head_of_household_id ? hhMembersAll.find(r => r.id === h.head_of_household_id) : undefined)
           || hhMembersAll.find(r => r.is_head)
           || (h.head_of_household_id ? residents.find(r => r.id === h.head_of_household_id) : undefined);
-        const headDob = headRes?.dob ? formatToDisplayDate(headRes.dob) : '';
-        const headCccd = headRes?.cccd || '';
-        const headCccdIssueDate = headRes?.cccd_issue_date ? formatToDisplayDate(headRes.cccd_issue_date) : '';
+        const headDob = canViewSensitivePII && headRes?.dob ? formatToDisplayDate(headRes.dob) : '';
+        const headCccd = canViewSensitivePII ? (headRes?.cccd || '') : '';
+        const headCccdIssueDate = canViewSensitivePII && headRes?.cccd_issue_date ? formatToDisplayDate(headRes.cccd_issue_date) : '';
         const memberCount = getHouseholdMembers(h.id).filter(m => m.status !== 'deceased').length;
         const pLabel = getPolicyLabel(h.policy_type);
         const rowData = showTdpCol ? [
@@ -3665,9 +3667,9 @@ const Households = () => {
                   <tr>
                     <th>Họ và tên</th>
                     <th>Quan hệ chủ hộ</th>
-                    {!isHomeReadOnly && <th>Ngày sinh</th>}
-                    {!isHomeReadOnly && <th>CCCD</th>}
-                    {!isHomeReadOnly && <th>Số điện thoại</th>}
+                    {canViewSensitivePII && <th>Ngày sinh</th>}
+                    {canViewSensitivePII && <th>CCCD</th>}
+                    {canViewSensitivePII && <th>Số điện thoại</th>}
                     <th>Nghề nghiệp</th>
                     <th>Trạng thái</th>
                     {!isGuest && <th>Biến động hộ</th>}
@@ -3702,10 +3704,10 @@ const Households = () => {
                           )}
                         </td>
 
-                        {!isHomeReadOnly && (
+                        {canViewSensitivePII && (
                           <td style={{ color: '#475569' }}>{formatToDisplayDate(member.dob)}</td>
                         )}
-                        {!isHomeReadOnly && (
+                        {canViewSensitivePII && (
                           <td>
                             <code style={{ fontFamily: 'monospace', fontSize: '0.88rem', color: '#334155' }}>{member.cccd || '—'}</code>
                             {member.cccd_issue_date && (
@@ -3715,7 +3717,7 @@ const Households = () => {
                             )}
                           </td>
                         )}
-                        {!isHomeReadOnly && (
+                        {canViewSensitivePII && (
                           <td style={{ color: '#475569' }}>{member.phone || '—'}</td>
                         )}
                         <td style={{ color: '#475569' }}>{member.occupation || 'Tự do'}</td>
@@ -3786,7 +3788,7 @@ const Households = () => {
                   })}
                   {getHouseholdMembers(viewingMembersHousehold.id).length === 0 && (
                     <tr>
-                      <td colSpan={isHomeReadOnly ? 4 : isGuest ? 7 : 8} style={{textAlign: 'center', padding: '24px', color: 'var(--text-muted)'}}>
+                      <td colSpan={canViewSensitivePII ? (isGuest ? 7 : 8) : (isGuest ? 4 : 5)} style={{textAlign: 'center', padding: '24px', color: 'var(--text-muted)'}}>
                         Hộ gia đình này hiện chưa khai báo nhân khẩu. Vui lòng thêm nhân khẩu ở tab "Quản lý Nhân khẩu".
                       </td>
                     </tr>

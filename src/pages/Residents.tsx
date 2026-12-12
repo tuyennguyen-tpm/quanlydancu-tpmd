@@ -318,6 +318,8 @@ const Residents = ({ viewMode = 'all' }: ResidentsProps) => {
   const [currentRole, setCurrentRole] = useState(localStorage.getItem('current_role') || 'mat_tran');
   const isThuQuy = currentRole === 'thu_quy';
   const isGuest = localStorage.getItem('guest_mode') === 'true' || isThuQuy || (currentRole !== 'to_truong' && currentRole !== 'admin');
+  // Chỉ Admin và Tổ trưởng TDP (không ở chế độ khách công khai) mới được xem Ngày sinh, CCCD, SĐT
+  const canViewSensitivePII = localStorage.getItem('guest_mode') !== 'true' && (currentRole === 'admin' || currentRole === 'to_truong');
   const isDemoRole = currentRole === 'demo' || currentRole === 'trang_chu';
   const isCanBoChung = currentRole === 'chung' || currentRole === 'admin' || currentRole === 'to_truong' || currentRole === 'ke_toan' || currentRole === 'all' || currentRole === 'can_bo_chung';
   const canPrintExport = !isThuQuy && isCanBoChung && !isDemoRole && localStorage.getItem('guest_mode') !== 'true';
@@ -911,11 +913,11 @@ const Residents = ({ viewMode = 'all' }: ResidentsProps) => {
             hhNum || '',
             r.full_name,
             r.gender === 'male' ? 'Nam' : r.gender === 'female' ? 'Nữ' : 'Khác',
-            r.dob ? formatToDisplayDate(r.dob) : '',
+            canViewSensitivePII && r.dob ? formatToDisplayDate(r.dob) : '',
             r.relationship_with_head,
-            r.cccd || '',
-            r.cccd_issue_date ? formatToDisplayDate(r.cccd_issue_date) : '',
-            r.phone || '',
+            canViewSensitivePII ? (r.cccd || '') : '',
+            canViewSensitivePII && r.cccd_issue_date ? formatToDisplayDate(r.cccd_issue_date) : '',
+            canViewSensitivePII ? (r.phone || '') : '',
             r.occupation || '',
             hh?.self_management_group || '', // Cụm/Tổ
             r.permanent_address || '', // Thường trú
@@ -1128,13 +1130,13 @@ const Residents = ({ viewMode = 'all' }: ResidentsProps) => {
       return [
         idx + 1,
         r.full_name,
-        r.dob ? formatToDisplayDate(r.dob) : '',
+        canViewSensitivePII && r.dob ? formatToDisplayDate(r.dob) : '',
         `${age} tuổi`,
         hh?.self_management_group || '',
         hh?.address || '',
-        r.cccd || '',
-        r.cccd_issue_date ? formatToDisplayDate(r.cccd_issue_date) : '',
-        r.phone || '',
+        canViewSensitivePII ? (r.cccd || '') : '',
+        canViewSensitivePII && r.cccd_issue_date ? formatToDisplayDate(r.cccd_issue_date) : '',
+        canViewSensitivePII ? (r.phone || '') : '',
         r.notes || ''
       ];
     });
@@ -1307,7 +1309,7 @@ const Residents = ({ viewMode = 'all' }: ResidentsProps) => {
     const showTdpCol = isAllView && (localStorage.getItem('user_role') === 'ward_admin' || localStorage.getItem('user_role') === 'super_admin');
 
     const rowsHtml = printList.map((r, index) => {
-      const formattedDob = r.dob ? formatToDisplayDate(r.dob) : '';
+      const formattedDob = canViewSensitivePII && r.dob ? formatToDisplayDate(r.dob) : '';
       
       if (isLongevity) {
         const hh = households.find(h => h.id === r.household_id);
@@ -1321,9 +1323,9 @@ const Residents = ({ viewMode = 'all' }: ResidentsProps) => {
             <td style="text-align: center; font-weight: bold; color: #1e3a8a;">${longevityAge} tuổi</td>
             <td style="text-align: center;">${hh?.self_management_group || '—'}</td>
             <td>${hh?.address || '—'}</td>
-            <td style="text-align: center;">${r.cccd || ''}</td>
-            <td style="text-align: center;">${r.cccd_issue_date ? formatToDisplayDate(r.cccd_issue_date) : ''}</td>
-            <td style="text-align: center;">${r.phone || ''}</td>
+            <td style="text-align: center;">${canViewSensitivePII ? (r.cccd || '') : ''}</td>
+            <td style="text-align: center;">${canViewSensitivePII && r.cccd_issue_date ? formatToDisplayDate(r.cccd_issue_date) : ''}</td>
+            <td style="text-align: center;">${canViewSensitivePII ? (r.phone || '') : ''}</td>
             <td>${r.notes || ''}</td>
           </tr>
         `;
@@ -1339,9 +1341,9 @@ const Residents = ({ viewMode = 'all' }: ResidentsProps) => {
             <td style="text-align: center;">${r.gender === 'male' ? 'Nam' : r.gender === 'female' ? 'Nữ' : 'Khác'}</td>
             <td style="text-align: center;">${formattedDob}</td>
             <td style="text-align: center;">${r.relationship_with_head}</td>
-            <td style="text-align: center;">${r.cccd || ''}</td>
-            <td style="text-align: center;">${r.cccd_issue_date ? formatToDisplayDate(r.cccd_issue_date) : ''}</td>
-            <td style="text-align: center;">${r.phone || ''}</td>
+            <td style="text-align: center;">${canViewSensitivePII ? (r.cccd || '') : ''}</td>
+            <td style="text-align: center;">${canViewSensitivePII && r.cccd_issue_date ? formatToDisplayDate(r.cccd_issue_date) : ''}</td>
+            <td style="text-align: center;">${canViewSensitivePII ? (r.phone || '') : ''}</td>
             <td>${r.pob || ''}</td>
             <td>${r.permanent_address || ''}</td>
             <td style="text-align: center;">${statusText}</td>
@@ -2590,8 +2592,8 @@ const Residents = ({ viewMode = 'all' }: ResidentsProps) => {
               {showTdpCol && <th>Tổ dân phố</th>}
               <th>Họ và tên</th>
               <th>Giới tính / Tuổi</th>
-              <th>Ngày sinh</th>
-              <th>CCCD / Định danh</th>
+              {canViewSensitivePII && <th>Ngày sinh</th>}
+              {canViewSensitivePII && <th>CCCD / Định danh</th>}
               <th>Quan hệ chủ hộ</th>
               <th>Địa chỉ hộ dân</th>
               <th>Trạng thái</th>
@@ -2620,8 +2622,10 @@ const Residents = ({ viewMode = 'all' }: ResidentsProps) => {
                           {resident.full_name} {isDeceased && <span style={{ fontSize: '0.8rem', color: '#94a3b8', fontStyle: 'italic', fontWeight: 'normal', textDecoration: 'none', display: 'inline-block', marginLeft: '6px' }}>🕯️ (Đã mất)</span>}
                         </div>
                         <div className="subtext">
-                          <span>{resident.phone ? `SĐT: ${resident.phone}` : 'Chưa có SĐT'}</span>
-                          <span className="mobile-household-info"> | {getHouseholdInfo(resident.household_id)}</span>
+                          {canViewSensitivePII && (
+                            <span>{resident.phone ? `SĐT: ${resident.phone}` : 'Chưa có SĐT'}</span>
+                          )}
+                          <span className="mobile-household-info">{canViewSensitivePII ? ' | ' : ''}{getHouseholdInfo(resident.household_id)}</span>
                         </div>
                       </div>
                     </div>
@@ -2635,15 +2639,17 @@ const Residents = ({ viewMode = 'all' }: ResidentsProps) => {
                       })
                     </span>
                   </td>
-                  <td>{formatToDisplayDate(resident.dob)}</td>
-                  <td>
-                    <code className="cccd-code">{resident.cccd || 'Chưa cấp'}</code>
-                    {resident.cccd_issue_date && (
-                      <div style={{ fontSize: '0.72rem', color: '#64748b', marginTop: '2px' }}>
-                        Cấp: {formatToDisplayDate(resident.cccd_issue_date)}
-                      </div>
-                    )}
-                  </td>
+                  {canViewSensitivePII && <td>{formatToDisplayDate(resident.dob)}</td>}
+                  {canViewSensitivePII && (
+                    <td>
+                      <code className="cccd-code">{resident.cccd || 'Chưa cấp'}</code>
+                      {resident.cccd_issue_date && (
+                        <div style={{ fontSize: '0.72rem', color: '#64748b', marginTop: '2px' }}>
+                          Cấp: {formatToDisplayDate(resident.cccd_issue_date)}
+                        </div>
+                      )}
+                    </td>
+                  )}
                   <td>
                     <span className={`relation-badge ${resident.is_head ? 'head' : ''}`}>
                       {resident.relationship_with_head}
@@ -3163,7 +3169,9 @@ const Residents = ({ viewMode = 'all' }: ResidentsProps) => {
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                   <h3 style={{ margin: '0 0 8px 0', fontSize: '1rem', color: '#0f766e', borderBottom: '1px solid var(--border)', paddingBottom: '6px', fontWeight: '700' }}>Thông tin nhân thân</h3>
                   <div className="detail-item" style={{ fontSize: '0.95rem' }}><span className="label" style={{ fontWeight: '600', color: 'var(--text-muted)' }}>Tên gọi khác:</span> <span className="val" style={{ color: 'var(--text-main)' }}>{selectedResident.other_name || '—'}</span></div>
-                  <div className="detail-item" style={{ fontSize: '0.95rem' }}><span className="label" style={{ fontWeight: '600', color: 'var(--text-muted)' }}>Ngày sinh:</span> <span className="val" style={{ color: 'var(--text-main)' }}>{formatToDisplayDate(selectedResident.dob)}</span></div>
+                  {canViewSensitivePII && (
+                    <div className="detail-item" style={{ fontSize: '0.95rem' }}><span className="label" style={{ fontWeight: '600', color: 'var(--text-muted)' }}>Ngày sinh:</span> <span className="val" style={{ color: 'var(--text-main)' }}>{formatToDisplayDate(selectedResident.dob)}</span></div>
+                  )}
                   <div className="detail-item" style={{ fontSize: '0.95rem' }}><span className="label" style={{ fontWeight: '600', color: 'var(--text-muted)' }}>Giới tính:</span> <span className="val" style={{ color: 'var(--text-main)' }}>{selectedResident.gender === 'male' ? 'Nam' : selectedResident.gender === 'female' ? 'Nữ' : 'Khác'}</span></div>
                   <div className="detail-item" style={{ fontSize: '0.95rem' }}><span className="label" style={{ fontWeight: '600', color: 'var(--text-muted)' }}>Dân tộc:</span> <span className="val" style={{ color: 'var(--text-main)' }}>{selectedResident.ethnicity || 'Kinh'}</span></div>
                   <div className="detail-item" style={{ fontSize: '0.95rem' }}><span className="label" style={{ fontWeight: '600', color: 'var(--text-muted)' }}>Tôn giáo:</span> <span className="val" style={{ color: 'var(--text-main)' }}>{selectedResident.religion || 'Không'}</span></div>
@@ -3174,11 +3182,15 @@ const Residents = ({ viewMode = 'all' }: ResidentsProps) => {
                 {/* Column 2 */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                   <h3 style={{ margin: '0 0 8px 0', fontSize: '1rem', color: '#0f766e', borderBottom: '1px solid var(--border)', paddingBottom: '6px', fontWeight: '700' }}>Giấy tờ & Liên lạc</h3>
-                  <div className="detail-item" style={{ fontSize: '0.95rem' }}><span className="label" style={{ fontWeight: '600', color: 'var(--text-muted)' }}>Số CCCD/Định danh:</span> <span className="val" style={{ fontFamily: 'monospace', fontWeight: 'bold', color: 'var(--text-main)' }}>{selectedResident.cccd || 'Chưa cấp'}</span></div>
-                  {selectedResident.cccd_issue_date && (
-                    <div className="detail-item" style={{ fontSize: '0.95rem' }}><span className="label" style={{ fontWeight: '600', color: 'var(--text-muted)' }}>Ngày cấp CCCD:</span> <span className="val" style={{ color: 'var(--text-main)' }}>{formatToDisplayDate(selectedResident.cccd_issue_date)}</span></div>
+                  {canViewSensitivePII && (
+                    <>
+                      <div className="detail-item" style={{ fontSize: '0.95rem' }}><span className="label" style={{ fontWeight: '600', color: 'var(--text-muted)' }}>Số CCCD/Định danh:</span> <span className="val" style={{ fontFamily: 'monospace', fontWeight: 'bold', color: 'var(--text-main)' }}>{selectedResident.cccd || 'Chưa cấp'}</span></div>
+                      {selectedResident.cccd_issue_date && (
+                        <div className="detail-item" style={{ fontSize: '0.95rem' }}><span className="label" style={{ fontWeight: '600', color: 'var(--text-muted)' }}>Ngày cấp CCCD:</span> <span className="val" style={{ color: 'var(--text-main)' }}>{formatToDisplayDate(selectedResident.cccd_issue_date)}</span></div>
+                      )}
+                      <div className="detail-item" style={{ fontSize: '0.95rem' }}><span className="label" style={{ fontWeight: '600', color: 'var(--text-muted)' }}>Số điện thoại:</span> <span className="val" style={{ color: 'var(--text-main)' }}>{selectedResident.phone || '—'}</span></div>
+                    </>
                   )}
-                  <div className="detail-item" style={{ fontSize: '0.95rem' }}><span className="label" style={{ fontWeight: '600', color: 'var(--text-muted)' }}>Số điện thoại:</span> <span className="val" style={{ color: 'var(--text-main)' }}>{selectedResident.phone || '—'}</span></div>
                   <div className="detail-item" style={{ fontSize: '0.95rem' }}><span className="label" style={{ fontWeight: '600', color: 'var(--text-muted)' }}>Trình độ học vấn:</span> <span className="val" style={{ color: 'var(--text-main)' }}>{selectedResident.education_level || '12/12'}</span></div>
                   <div className="detail-item" style={{ fontSize: '0.95rem' }}><span className="label" style={{ fontWeight: '600', color: 'var(--text-muted)' }}>Nghĩa vụ quân sự:</span> <span className="val" style={{ color: 'var(--text-main)' }}>
                     {selectedResident.military_service === 'in_age' ? 'Trong độ tuổi gọi nhập ngũ' : 
