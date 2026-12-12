@@ -12,6 +12,7 @@ import {
 import {
   FULL_ASSISTANT_LIVE_TOOLS,
   executeLiveDbTool,
+  canAiReadSensitivePII,
 } from '../services/liveDbTools';
 import { db } from '../services/db';
 import type { Household, Resident } from '../types';
@@ -144,13 +145,22 @@ export const VoiceChatOverlay: React.FC<VoiceChatOverlayProps> = ({
   // Xây dựng System Instruction tự nhiên như người thật cho phiên Gemini Live
   const buildSystemInstruction = useCallback(() => {
     const snap = dbSnapshotRef.current;
+    const allowPII = canAiReadSensitivePII();
     const memories = getAssistantMemories();
     const memoryText =
       memories.length > 0
         ? memories.map((m) => `- ${m.content}`).join('\n')
         : '- Người dùng là anh Nguyễn Kim Tuyến - Tổ trưởng Tổ dân phố Quảng Giao.';
 
-    return `Bạn là Trợ lý AI đối thoại giọng nói trực tiếp của anh Nguyễn Kim Tuyến (Tổ trưởng Tổ dân phố Quảng Giao).
+    const piiSecurityRule = allowPII
+      ? ''
+      : `\n\nQUY TẮC BẢO MẬT BẮT BUỘC (VAI TRÒ HẠN CHẾ):
+- Người dùng hiện tại KHÔNG phải Admin hoặc Tổ trưởng TDP.
+- TUYỆT ĐỐI KHÔNG đọc, cung cấp hay tiết lộ Ngày tháng năm sinh, Số CCCD (và ngày cấp), hoặc Số điện thoại của bất kỳ công dân/chủ hộ nào.
+- Nếu người dùng hỏi ngày sinh, số CCCD hoặc số điện thoại, hãy trả lời lịch sự: "Dạ thông tin ngày sinh, số CCCD và số điện thoại được bảo mật, chỉ có Admin và Tổ trưởng TDP mới được phép tra cứu ạ!"
+- Các thông tin chung khác (họ tên, quan hệ chủ hộ, địa chỉ, số nhân khẩu, diện hộ nghèo/chính sách, quỹ, lịch họp...) vẫn trả lời bình thường.`;
+
+    return `Bạn là Trợ lý AI đối thoại giọng nói trực tiếp của anh Nguyễn Kim Tuyến (Tổ trưởng Tổ dân phố Quảng Giao).${piiSecurityRule}
 
 PHONG CÁCH GIAO TIẾP (RẤT QUAN TRỌNG):
 - Nói chuyện bằng tiếng Việt tự nhiên, gần gũi, lễ phép, ấm áp như một trợ lý người thật đang trò chuyện trực tiếp qua điện thoại (xưng "em", gọi "anh" hoặc "anh Tuyến").
@@ -201,7 +211,7 @@ CÔNG CỤ TRA CỨU TOÀN BỘ CSDL (LUÔN GỌI CÔNG CỤ KHI NGƯỜI DÙNG 
       setErrorHint('');
       setLiveUserText('');
       setVoiceState('connecting');
-      setCurrentSubtitle('Đang mở Micro & kết nối đường truyền Gemini Live 2 chiều...');
+      setCurrentSubtitle('Đang mở Micro & kết nối đường truyền Kim Tuyến AI Live 2 chiều...');
 
       await refreshDbSnapshot();
 
@@ -275,7 +285,7 @@ CÔNG CỤ TRA CỨU TOÀN BỘ CSDL (LUÔN GỌI CÔNG CỤ KHI NGƯỜI DÙNG 
   useEffect(() => {
     if (!isOpen) {
       if (liveClientRef.current) {
-        liveClientRef.current.disconnect().catch(() => {});
+        liveClientRef.current.disconnect().catch(() => { });
       }
       setMicLevel(0);
       setLiveUserText('');
@@ -288,7 +298,7 @@ CÔNG CỤ TRA CỨU TOÀN BỘ CSDL (LUÔN GỌI CÔNG CỤ KHI NGƯỜI DÙNG 
 
     return () => {
       if (liveClientRef.current) {
-        liveClientRef.current.disconnect().catch(() => {});
+        liveClientRef.current.disconnect().catch(() => { });
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -334,41 +344,41 @@ CÔNG CỤ TRA CỨU TOÀN BỘ CSDL (LUÔN GỌI CÔNG CỤ KHI NGƯỜI DÙNG 
     voiceState === 'listening'
       ? 1 + Math.min(0.28, micLevel * 0.32)
       : voiceState === 'speaking'
-      ? 1.07
-      : 1;
+        ? 1.07
+        : 1;
 
   const orbGradient =
     voiceState === 'listening'
       ? 'radial-gradient(circle at 32% 30%, #7dd3fc 0%, #0284c7 48%, #1e3a8a 100%)'
       : voiceState === 'connecting'
-      ? 'radial-gradient(circle at 32% 30%, #fde68a 0%, #f59e0b 50%, #78350f 100%)'
-      : voiceState === 'speaking'
-      ? 'radial-gradient(circle at 32% 30%, #6ee7b7 0%, #10b981 48%, #065f46 100%)'
-      : voiceState === 'error'
-      ? 'radial-gradient(circle at 32% 30%, #fca5a5 0%, #ef4444 50%, #7f1d1d 100%)'
-      : 'radial-gradient(circle at 32% 30%, #cbd5e1 0%, #64748b 55%, #334155 100%)';
+        ? 'radial-gradient(circle at 32% 30%, #fde68a 0%, #f59e0b 50%, #78350f 100%)'
+        : voiceState === 'speaking'
+          ? 'radial-gradient(circle at 32% 30%, #6ee7b7 0%, #10b981 48%, #065f46 100%)'
+          : voiceState === 'error'
+            ? 'radial-gradient(circle at 32% 30%, #fca5a5 0%, #ef4444 50%, #7f1d1d 100%)'
+            : 'radial-gradient(circle at 32% 30%, #cbd5e1 0%, #64748b 55%, #334155 100%)';
 
   const orbGlow =
     voiceState === 'listening'
       ? `0 0 ${45 + micLevel * 60}px rgba(56, 189, 248, 0.72)`
       : voiceState === 'connecting'
-      ? '0 0 50px rgba(245, 158, 11, 0.55)'
-      : voiceState === 'speaking'
-      ? '0 0 65px rgba(16, 185, 129, 0.75)'
-      : voiceState === 'error'
-      ? '0 0 45px rgba(239, 68, 68, 0.55)'
-      : '0 0 25px rgba(148, 163, 184, 0.3)';
+        ? '0 0 50px rgba(245, 158, 11, 0.55)'
+        : voiceState === 'speaking'
+          ? '0 0 65px rgba(16, 185, 129, 0.75)'
+          : voiceState === 'error'
+            ? '0 0 45px rgba(239, 68, 68, 0.55)'
+            : '0 0 25px rgba(148, 163, 184, 0.3)';
 
   const statusLabel =
     voiceState === 'connecting'
-      ? 'Đang kết nối Gemini Live 2 chiều...'
+      ? 'Đang kết nối Kim Tuyến AI Live 2 chiều...'
       : voiceState === 'listening'
-      ? 'LIVE • Đang lắng nghe — bạn cứ nói tự nhiên'
-      : voiceState === 'speaking'
-      ? 'LIVE • Trợ lý đang nói — bạn có thể nói chen để ngắt lời'
-      : voiceState === 'error'
-      ? 'Mất kết nối Live — chạm quả cầu để thử lại'
-      : 'Micro đang tạm tắt — chạm quả cầu để nói tiếp';
+        ? 'LIVE • Đang lắng nghe — bạn cứ nói tự nhiên'
+        : voiceState === 'speaking'
+          ? 'LIVE • Trợ lý đang nói — bạn có thể nói chen để ngắt lời'
+          : voiceState === 'error'
+            ? 'Mất kết nối Live — chạm quả cầu để thử lại'
+            : 'Micro đang tạm tắt — chạm quả cầu để nói tiếp';
 
   const isMobile = typeof window !== 'undefined' && window.innerWidth <= 768;
 
@@ -376,34 +386,34 @@ CÔNG CỤ TRA CỨU TOÀN BỘ CSDL (LUÔN GỌI CÔNG CỤ KHI NGƯỜI DÙNG 
     voiceState === 'listening'
       ? '#38bdf8'
       : voiceState === 'speaking'
-      ? '#34d399'
-      : voiceState === 'connecting'
-      ? '#fbbf24'
-      : voiceState === 'error'
-      ? '#f87171'
-      : '#94a3b8';
+        ? '#34d399'
+        : voiceState === 'connecting'
+          ? '#fbbf24'
+          : voiceState === 'error'
+            ? '#f87171'
+            : '#94a3b8';
 
   const statusColor =
     voiceState === 'listening'
       ? '#7dd3fc'
       : voiceState === 'speaking'
-      ? '#6ee7b7'
-      : voiceState === 'connecting'
-      ? '#fde68a'
-      : voiceState === 'error'
-      ? '#fca5a5'
-      : '#cbd5e1';
+        ? '#6ee7b7'
+        : voiceState === 'connecting'
+          ? '#fde68a'
+          : voiceState === 'error'
+            ? '#fca5a5'
+            : '#cbd5e1';
 
   const shortStatus =
     voiceState === 'connecting'
       ? 'Đang kết nối...'
       : voiceState === 'listening'
-      ? 'Đang nghe Live...'
-      : voiceState === 'speaking'
-      ? 'Đang trả lời...'
-      : voiceState === 'error'
-      ? 'Mất kết nối'
-      : 'Tạm tắt mic';
+        ? 'Đang nghe Live...'
+        : voiceState === 'speaking'
+          ? 'Đang trả lời...'
+          : voiceState === 'error'
+            ? 'Mất kết nối'
+            : 'Tạm tắt mic';
 
   const keyframesStyle = (
     <style>{`
@@ -571,7 +581,7 @@ CÔNG CỤ TRA CỨU TOÀN BỘ CSDL (LUÔN GỌI CÔNG CỤ KHI NGƯỜI DÙNG 
               }}
             />
             <span style={{ fontWeight: 800, fontSize: '0.82rem', whiteSpace: 'nowrap' }}>
-              Gemini Live 2 chiều
+              Kim Tuyến AI 2 chiều
             </span>
             {(voiceState === 'listening' || voiceState === 'speaking') && (
               <span
@@ -670,8 +680,8 @@ CÔNG CỤ TRA CỨU TOÀN BỘ CSDL (LUÔN GỌI CÔNG CỤ KHI NGƯỜI DÙNG 
               voiceState === 'speaking'
                 ? 'Chạm để ngắt lời trợ lý'
                 : voiceState === 'error'
-                ? 'Chạm để kết nối lại'
-                : 'Chạm để tắt/bật micro'
+                  ? 'Chạm để kết nối lại'
+                  : 'Chạm để tắt/bật micro'
             }
           >
             {(voiceState === 'listening' || voiceState === 'speaking') && (
@@ -703,8 +713,8 @@ CÔNG CỤ TRA CỨU TOÀN BỘ CSDL (LUÔN GỌI CÔNG CỤ KHI NGƯỜI DÙNG 
                   voiceState === 'speaking'
                     ? 'voiceOrbSpeak 1.25s infinite ease-in-out'
                     : voiceState === 'connecting'
-                    ? 'voiceOrbThink 2s infinite linear'
-                    : undefined,
+                      ? 'voiceOrbThink 2s infinite linear'
+                      : undefined,
                 position: 'relative',
                 overflow: 'hidden',
               }}
@@ -1131,8 +1141,8 @@ CÔNG CỤ TRA CỨU TOÀN BỘ CSDL (LUÔN GỌI CÔNG CỤ KHI NGƯỜI DÙNG 
                 voiceState === 'speaking'
                   ? 'voiceOrbSpeak 1.25s infinite ease-in-out'
                   : voiceState === 'connecting'
-                  ? 'voiceOrbThink 2s infinite linear'
-                  : undefined,
+                    ? 'voiceOrbThink 2s infinite linear'
+                    : undefined,
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',

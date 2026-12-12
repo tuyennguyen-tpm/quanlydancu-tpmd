@@ -38,6 +38,7 @@ import {
   type AssistantMemory
 } from '../services/ai';
 import { VoiceChatOverlay } from './VoiceChatOverlay';
+import { canAiReadSensitivePII } from '../services/liveDbTools';
 
 interface VirtualAssistantProps {
   isSidebarOpen: boolean;
@@ -1264,7 +1265,7 @@ export const VirtualAssistant: React.FC<VirtualAssistantProps> = ({
       // 1. Tìm trong danh sách nhân khẩu
       if (residents.length > 0) {
         const numberMatch = qClean.match(/\d{4,12}/);
-        if (numberMatch) {
+        if (numberMatch && canAiReadSensitivePII()) {
           const num = numberMatch[0];
           const matchedByNum = residents.filter(r => (r.cccd && r.cccd.includes(num)) || (r.phone && r.phone.includes(num)));
           if (matchedByNum.length > 0) {
@@ -1291,6 +1292,7 @@ export const VirtualAssistant: React.FC<VirtualAssistantProps> = ({
 
         if (foundResidents.length > 0) {
           matchedTargetTab = 'residents';
+          const allowPII = canAiReadSensitivePII();
           const resSummaries = foundResidents.map(r => {
             const h = households.find(hh => hh.id === r.household_id);
             const dobStr = r.dob || 'Chưa rõ';
@@ -1298,6 +1300,9 @@ export const VirtualAssistant: React.FC<VirtualAssistantProps> = ({
             const phoneStr = r.phone || 'Chưa có';
             const addrStr = h?.address || 'Tổ dân phố Quảng Giao';
             const relationStr = r.relationship_with_head || (r.is_head ? 'Chủ hộ' : 'Thành viên');
+            if (!allowPII) {
+              return `- ${r.full_name} (${r.gender === 'male' ? 'Nam' : 'Nữ'}, Quan hệ: ${relationStr}, Địa chỉ: ${addrStr} — Lưu ý: Ngày sinh, CCCD, SĐT được bảo mật, chỉ Admin và Tổ trưởng TDP mới được xem)`;
+            }
             return `- ${r.full_name} (${r.gender === 'male' ? 'Nam' : 'Nữ'}, sinh ngày ${dobStr}, CCCD: ${cccdStr}, SĐT: ${phoneStr}, Quan hệ: ${relationStr}, Địa chỉ: ${addrStr})`;
           });
           summaryParts.push(`Dữ liệu nhân khẩu tìm thấy trong CSDL:\n` + resSummaries.join('\n'));

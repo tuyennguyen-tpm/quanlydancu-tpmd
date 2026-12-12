@@ -31,6 +31,17 @@ const calcAge = (dob?: string): number | null => {
   return new Date().getFullYear() - y;
 };
 
+/**
+ * Chỉ Admin và Tổ trưởng TDP (không ở chế độ khách công khai) mới được phép để AI đọc
+ * Ngày tháng năm sinh, Số CCCD và Số điện thoại của công dân.
+ */
+export const canAiReadSensitivePII = (): boolean => {
+  if (typeof window === 'undefined') return false;
+  if (localStorage.getItem('guest_mode') === 'true') return false;
+  const role = localStorage.getItem('current_role') || 'mat_tran';
+  return role === 'admin' || role === 'to_truong';
+};
+
 const POLICY_LABELS: Record<string, string> = {
   none: 'Hộ bình thường',
   poor: 'Hộ nghèo',
@@ -330,10 +341,11 @@ function formatHouseholdSummary(h: Household, members: Resident[]) {
   const currentYear = String(new Date().getFullYear());
   const giftsThisYear = (h.gift_history || []).filter((g) => (g.date || '').startsWith(currentYear));
 
+  const allowPII = canAiReadSensitivePII();
   return {
     household_number: h.household_number,
     head_name: head?.full_name || 'Chưa rõ chủ hộ',
-    head_phone: head?.phone || '',
+    ...(allowPII ? { head_phone: head?.phone || '' } : {}),
     address: h.address || '',
     group: h.self_management_group || h.group_id || '',
     member_count: activeMembers.length,
@@ -383,7 +395,7 @@ export async function executeLiveDbTool(
 
     for (const r of residents) {
       const rHay = normalizeVi(
-        `${r.full_name || ''} ${r.other_name || ''} ${r.cccd || ''} ${r.phone || ''} ${r.permanent_address || ''}`
+        `${r.full_name || ''} ${r.other_name || ''} ${canAiReadSensitivePII() ? `${r.cccd || ''} ${r.phone || ''}` : ''} ${r.permanent_address || ''}`
       );
       if (rHay.includes(nq) && r.household_id) {
         matchedHouseholdIds.add(r.household_id);
@@ -422,19 +434,21 @@ export async function executeLiveDbTool(
         fire_safety_group: h.fire_safety_group || undefined,
         agri_data: h.agri_data || undefined,
         recent_gifts: (h.gift_history || []).slice(-5),
-        members: sorted.map((m) => ({
-          full_name: m.full_name,
-          relationship: m.is_head || m.id === h.head_of_household_id ? 'Chủ hộ' : m.relationship_with_head || 'Thành viên',
-          gender: m.gender === 'male' ? 'Nam' : m.gender === 'female' ? 'Nữ' : 'Khác',
-          dob: m.dob || '',
-          age: calcAge(m.dob),
-          cccd: m.cccd || '',
-          phone: m.phone || '',
-          occupation: m.occupation || '',
-          status: STATUS_LABELS[m.status] || m.status,
-          association: m.association_membership || undefined,
-          notes: m.notes || undefined,
-        })),
+        members: sorted.map((m) => {
+          const allowPII = canAiReadSensitivePII();
+          return {
+            full_name: m.full_name,
+            relationship: m.is_head || m.id === h.head_of_household_id ? 'Chủ hộ' : m.relationship_with_head || 'Thành viên',
+            gender: m.gender === 'male' ? 'Nam' : m.gender === 'female' ? 'Nữ' : 'Khác',
+            ...(allowPII ? { dob: m.dob || '' } : {}),
+            age: calcAge(m.dob),
+            ...(allowPII ? { cccd: m.cccd || '', phone: m.phone || '' } : {}),
+            occupation: m.occupation || '',
+            status: STATUS_LABELS[m.status] || m.status,
+            association: m.association_membership || undefined,
+            notes: m.notes || undefined,
+          };
+        }),
       };
     });
 
@@ -564,7 +578,7 @@ export async function executeLiveDbTool(
       if (q) {
         const hh = hhMap.get(r.household_id);
         const hay = normalizeVi(
-          `${r.full_name || ''} ${r.cccd || ''} ${r.phone || ''} ${r.occupation || ''} ${r.permanent_address || ''} ${hh?.household_number || ''} ${hh?.address || ''}`
+          `${r.full_name || ''} ${canAiReadSensitivePII() ? `${r.cccd || ''} ${r.phone || ''}` : ''} ${r.occupation || ''} ${r.permanent_address || ''} ${hh?.household_number || ''} ${hh?.address || ''}`
         );
         if (!hay.includes(q)) return false;
       }
@@ -577,13 +591,13 @@ export async function executeLiveDbTool(
       showing: Math.min(limit, filtered.length),
       residents: filtered.slice(0, limit).map((r) => {
         const hh = hhMap.get(r.household_id);
+        const allowPII = canAiReadSensitivePII();
         return {
           full_name: r.full_name,
           age: calcAge(r.dob),
-          dob: r.dob || '',
+          ...(allowPII ? { dob: r.dob || '' } : {}),
           gender: r.gender === 'male' ? 'Nam' : r.gender === 'female' ? 'Nữ' : 'Khác',
-          cccd: r.cccd || '',
-          phone: r.phone || '',
+          ...(allowPII ? { cccd: r.cccd || '', phone: r.phone || '' } : {}),
           occupation: r.occupation || '',
           household_number: hh?.household_number || '',
           address: hh?.address || r.permanent_address || '',
@@ -767,15 +781,18 @@ export async function executeLiveDbTool(
       total_party_members: members.length,
       matched_count: filteredMembers.length,
       recent_meetings_count: meetings.length,
-      members: filteredMembers.slice(0, 15).map((m: any) => ({
-        full_name: m.full_name,
-        dob: m.dob || '',
-        position: m.position || m.role || 'Đảng viên',
-        join_date: m.join_date || m.party_join_date || '',
-        official_date: m.official_date || '',
-        status: m.status || 'active',
-        phone: m.phone || '',
-      })),
+      members: filteredMembers.slice(0, 15).map((m: any) => {
+        const allowPII = canAiReadSensitivePII();
+        return {
+          full_name: m.full_name,
+          ...(allowPII ? { dob: m.dob || '' } : {}),
+          position: m.position || m.role || 'Đảng viên',
+          join_date: m.join_date || m.party_join_date || '',
+          official_date: m.official_date || '',
+          status: m.status || 'active',
+          ...(allowPII ? { phone: m.phone || '' } : {}),
+        };
+      }),
     };
   }
 
